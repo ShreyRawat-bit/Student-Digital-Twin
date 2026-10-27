@@ -217,3 +217,57 @@ def run_pipeline(
         timings=timings,
         warnings=warns,
     )
+
+
+def run_capability_tests(r: PipelineResult, cfg: Config | None = None) -> list:
+    """Execute T1 and T2 against a finished run.
+
+    One implementation, so the printed report and the stored run cannot
+    disagree about what the tests said. T3 and T4 are not implemented and are
+    not returned.
+    """
+    from .evaluation.twin_tests import check_T1_sufficiency, check_T2_generativity
+    from .simulation import InterventionScenario, simulate_forward
+    from .simulation.forward import posterior_predictive_check
+
+    cfg = cfg or r.config
+    setpoints = getattr(r.params, "student_setpoints", {}) or {}
+    ofr_all = observation_frame(r.data.events)
+
+    # T1 on the longest trajectory
+    sid = max(r.trajectories, key=lambda s: len(r.trajectories[s]))
+    theta = setpoints.get(sid, r.params.mu0)
+    ofr = ofr_all[ofr_all["student_id"] == sid].sort_values("t")
+    obs_cols = [c for c in ofr.columns if c not in ("student_id", "context_id", "t")]
+    obs_rows = []
+    for _, row in ofr.iterrows():
+        d = {"t": int(row["t"])}
+        for c in obs_cols:
+            v = row[c]
+            if c == "score":
+                if pd.notna(v):
+                    d[c] = float(v)
+            else:
+                d[c] = float(v) if pd.notna(v) else 0.0
+        obs_rows.append(d)
+    t1 = check_T1_sufficiency(TwinFilter(r.params, cfg.state), obs_rows, theta)
+
+    # T2: simulate from mid-course, compare against what actually happened
+    checks = []
+    hz = r.readout.state_only_params()
+    by_student = dict(tuple(ofr_all.groupby("student_id", observed=True, sort=False)))
+    for s in list(r.trajectories)[:40]:
+        tr = r.trajectories[s]
+        if len(tr) < 10:
+            continue
+        mid = tr.states[len(tr) // 2]
+        th = setpoints.get(s, r.params.mu0)
+        sim = simulate_forward(
+            mid, th, r.params, InterventionScenario.baseline(),
+            horizon=min(6, len(tr) - len(tr) // 2 - 1),
+            n_particles=300, hazard_params=hz, rng=rng_for(cfg, f"t2-{s}"),
+        )
+        act = by_student.get(s, ofr_all.iloc[0:0])
+        checks.append(posterior_predictive_check(sim, act, "content_view"))
+    t2 = check_T2_generativity(checks)
+    return [t1, t2]

@@ -239,3 +239,15 @@ def test_leakage_verdict_flags_a_concerning_leakage_test():
     bad = NegativeControlResult("permute_student_identity", "x", 0.9, 0.8, "SURVIVED",
                                 True, True, "leak")
     assert "LEAKAGE SUSPECTED" in leakage_verdict([bad])
+
+
+def test_forecast_origin_keeps_the_horizon_inside_the_course():
+    """A forecast that ran past course end would simulate weeks that do not exist."""
+    from student_twin.simulation import forecast_origin
+    from student_twin.state.model import InferenceMethod, TwinState
+
+    states = [TwinState("s", "c", t, np.zeros(2), np.eye(2), InferenceMethod.LAPLACE, 1)
+              for t in range(39)]
+    assert forecast_origin(states, n_weeks=39, horizon=8).t == 30
+    assert forecast_origin(states[:5], n_weeks=39, horizon=8).t == 4
+    assert forecast_origin(states, n_weeks=6, horizon=8).t == 0

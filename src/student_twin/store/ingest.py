@@ -28,7 +28,7 @@ from ..explain import explain_trajectory
 from ..features.tier1 import observation_frame
 from ..pipeline import PipelineResult
 from ..schema import CanonicalType
-from ..simulation import Intervention, InterventionScenario, simulate_forward
+from ..simulation import Intervention, InterventionScenario, forecast_origin, simulate_forward
 from .db import Database, transaction
 
 #: How many individual particle paths to retain per scenario. Enough for an
@@ -357,8 +357,9 @@ def ingest_run(
             f_rows, r_rows, p_rows = [], [], []
             for sid, traj in students:
                 theta = np.asarray(setpoints.get(sid, params.mu0), dtype=float)
+                n_weeks = result.data.contexts[traj.context_id].n_weeks
                 sim = simulate_forward(
-                    traj.current, theta, params, sc_obj,
+                    forecast_origin(traj.states, n_weeks, horizon), theta, params, sc_obj,
                     horizon=horizon, n_particles=n_particles,
                     hazard_params=hz, rng=rng_for(cfg, f"{purpose}-{sid}"),
                 )

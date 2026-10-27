@@ -29,10 +29,11 @@ from student_twin.evaluation.twin_tests import (
     check_T2_generativity,
 )
 from student_twin.explain import biggest_movers
-from student_twin.pipeline import run_pipeline
+from student_twin.pipeline import run_capability_tests, run_pipeline
 from student_twin.simulation import (
     Intervention,
     InterventionScenario,
+    forecast_origin,
     simulate_forward,
 )
 from student_twin.simulation.forward import posterior_predictive_check
@@ -85,7 +86,9 @@ def main() -> int:
     _rule("STAGE 3  calibration of the twin readout")
     twin_p = r.readout.hazard(r.person_period[r.person_period["t"] > 0])
     y = r.person_period[r.person_period["t"] > 0]["y"].to_numpy(int)
-    print(reliability_table(y, twin_p, cfg.evaluation.calibration_bins).to_string(index=False))
+    print(reliability_table(y, twin_p, cfg.evaluation.calibration_bins,
+                            strategy="quantile").to_string(index=False))
+    print("(equal-count bins; ECE above uses uniform bins)")
 
     _rule("STAGE 4  negative controls")
     for c in r.negative_controls:
@@ -100,46 +103,8 @@ def main() -> int:
     setpoints = getattr(r.params, "student_setpoints", {})
     theta = setpoints.get(sid, r.params.mu0)
 
-    obs_rows = []
-    sub = r.person_period[r.person_period["student_id"] == sid]
-    obs_frame = r.features  # only used for week alignment below
-    from student_twin.features.tier1 import observation_frame
-
-    ofr = observation_frame(r.data.events)
-    ofr = ofr[ofr["student_id"] == sid].sort_values("t")
-    obs_cols = [c for c in ofr.columns if c not in ("student_id", "context_id", "t")]
-    for _, row in ofr.iterrows():
-        d = {"t": int(row["t"])}
-        for c in obs_cols:
-            v = row[c]
-            if c == "score":
-                if pd.notna(v):
-                    d[c] = float(v)
-            else:
-                d[c] = float(v) if pd.notna(v) else 0.0
-        obs_rows.append(d)
-
-    filt = TwinFilter(r.params, cfg.state)
-    t1 = check_T1_sufficiency(filt, obs_rows, theta)
-
-    # T2: simulate from mid-course, compare against what actually happened
-    checks = []
+    t1, t2 = run_capability_tests(r, cfg)
     hz = r.readout.state_only_params()
-    for s in list(r.trajectories)[:40]:
-        tr = r.trajectories[s]
-        if len(tr) < 10:
-            continue
-        mid = tr.states[len(tr) // 2]
-        th = setpoints.get(s, r.params.mu0)
-        sim = simulate_forward(
-            mid, th, r.params, InterventionScenario.baseline(),
-            horizon=min(6, len(tr) - len(tr) // 2 - 1),
-            n_particles=300, hazard_params=hz, rng=rng_for(cfg, f"t2-{s}"),
-        )
-        act = observation_frame(r.data.events)
-        act = act[act["student_id"] == s]
-        checks.append(posterior_predictive_check(sim, act, "content_view"))
-    t2 = check_T2_generativity(checks)
 
     print(summarise([t1, t2]).to_string(index=False))
     for t in (t1, t2):
@@ -156,8 +121,10 @@ def main() -> int:
         print()
 
     _rule("STAGE 7  scenario comparison")
+    origin = forecast_origin(
+        traj.states, r.data.contexts[traj.context_id].n_weeks, cfg.simulation.horizon_weeks)
     base = simulate_forward(
-        traj.current, theta, r.params, InterventionScenario.baseline(),
+        origin, theta, r.params, InterventionScenario.baseline(),
         horizon=cfg.simulation.horizon_weeks, n_particles=cfg.simulation.n_particles,
         hazard_params=hz, rng=rng_for(cfg, "sim-base"),
     )
@@ -166,12 +133,12 @@ def main() -> int:
         interventions=(Intervention("engagement_support", intensity=1.0),),
     )
     alt = simulate_forward(
-        traj.current, theta, r.params, scen,
+        origin, theta, r.params, scen,
         horizon=cfg.simulation.horizon_weeks, n_particles=cfg.simulation.n_particles,
         hazard_params=hz, rng=rng_for(cfg, "sim-alt"),
     )
     cmp = pd.DataFrame({
-        "week": np.arange(1, cfg.simulation.horizon_weeks + 1) + traj.current.t,
+        "week": np.arange(1, cfg.simulation.horizon_weeks + 1) + origin.t,
         "risk_baseline": np.round(base.cumulative_risk(), 4),
         "risk_scenario": np.round(alt.cumulative_risk(), 4),
     })

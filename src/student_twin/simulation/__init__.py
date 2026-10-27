@@ -11,7 +11,7 @@ from .intervention import (
     InterventionScenario,
     default_C,
 )
-from .forward import SimulationResult, simulate_forward
+from .forward import SimulationResult, forecast_origin, simulate_forward
 
 __all__ = [
     "INTERVENTION_NAMES",
@@ -19,5 +19,6 @@ __all__ = [
     "InterventionScenario",
     "default_C",
     "SimulationResult",
+    "forecast_origin",
     "simulate_forward",
 ]

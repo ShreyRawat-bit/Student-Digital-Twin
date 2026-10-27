@@ -120,8 +120,10 @@ def check_T2_generativity(
                                   nothing. Under-confidence is a failure too, and
                                   a coverage-only test would wave it through.
 
-    Failure consequence: counterfactual simulation is not trustworthy and the
-    scenario feature must be withdrawn from the dashboard.
+    Failure consequence: simulated futures are not distributionally plausible.
+    The scenario feature stays available (project decision, 2026-10-27), but
+    every forecast it shows is labelled with this test's FAIL and its
+    diagnosis. The threshold is not moved to make the label go away.
     """
     valid = [c for c in checks if np.isfinite(c.get("coverage_90", np.nan))]
     if not valid:
@@ -155,8 +157,8 @@ def check_T2_generativity(
             f"(acceptable {dispersion_floor}-{dispersion_ceiling}) -> {diag}."
         ),
         consequence_if_failed=(
-            "Simulated futures are not distributionally plausible; withdraw the "
-            "scenario feature until fixed."
+            "Simulated futures are not distributionally plausible; scenarios "
+            "remain available but must carry this result and its diagnosis."
         ),
     )
 

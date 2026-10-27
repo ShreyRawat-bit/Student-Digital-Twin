@@ -18,7 +18,7 @@ import argparse
 import sys
 
 from student_twin.config import Config
-from student_twin.pipeline import run_pipeline
+from student_twin.pipeline import run_capability_tests, run_pipeline
 from student_twin.store import migrate
 from student_twin.store.db import Database
 from student_twin.store.ingest import ingest_run, record_capability_tests
@@ -74,18 +74,11 @@ def main() -> int:
             notes=args.notes, max_students=args.store_students,
         )
 
-        # Capability tests, recorded only if they actually ran. T3 and T4 raise
-        # NotImplementedError; an absent row is honest, a fabricated pass is not.
-        tests = []
-        try:
-            from student_twin.evaluation.twin_tests import check_T2_generativity
-            from student_twin.simulation.forward import posterior_predictive_check
-            # T1 and T2 are executed by scripts/run_prototype.py against the same
-            # config; re-deriving them here would duplicate that logic. Only
-            # record what this script can compute without copying it.
-            _ = (check_T2_generativity, posterior_predictive_check)
-        except Exception as exc:                       # pragma: no cover
-            print(f"capability tests skipped: {exc}", file=sys.stderr)
+        # Capability tests, recorded only if they actually ran. T3 and T4 are
+        # not implemented; an absent row is honest, a fabricated pass is not.
+        tests = run_capability_tests(result, cfg)
+        for t in tests:
+            print(f"  {t.test_id}: {'PASS' if t.passed else 'FAIL'}  {t.detail}")
         if tests:
             record_capability_tests(db, run_id, tests)
 

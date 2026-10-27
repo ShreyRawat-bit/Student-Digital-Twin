@@ -59,6 +59,17 @@
     : el("span", { class: "chip" }, [
         el("i", { class: "chip-dot" }), el("span", { text: dataLabel().toUpperCase() })]);
 
+  /* Scenarios stay on screen when T2 fails (project decision), but never
+     without the result beside them. Absent when T2 passed or was not run. */
+  const t2Caveat = () => {
+    const t2 = (D.capability || []).find((t) => t.test_id === "T2");
+    if (!t2 || t2.passed) return null;
+    return el("div", { class: "note warn" }, [icon("alert", 16),
+      el("div", { html: "<b>T2 generativity failed for this run.</b> " + t2.detail +
+        " Read the bands below as a distribution the model does not reproduce, not as " +
+        "plausible futures." })]);
+  };
+
   /* ============================================================
      DATA CONTRACT
      ------------------------------------------------------------
@@ -573,13 +584,15 @@
     v.appendChild(el("div", { class: "view-head" }, [
       el("div", {}, [
         el("h1", { class: "view-t", text: "Where might this student go?" }),
-        el("p", { class: "view-s", text: "Eight weeks forward from the last observation. " +
+        el("p", { class: "view-s", text: "Eight weeks forward, from the latest week that keeps the forecast inside the course. " +
           "600 particles drawn from the current posterior; the thin threads are real individual " +
           "simulated paths, not interpolation between quantiles." }),
       ]),
       el("span", { class: "chip chip-simulated" }, [
         el("i", { class: "chip-dot" }), el("span", { text: "Model-generated" })]),
     ]));
+    const t2c = t2Caveat();
+    if (t2c) v.appendChild(t2c);
 
     const picker = el("div", { class: "scen" });
     const panel = el("section", { class: "panel" });
@@ -677,6 +690,8 @@
       el("span", { class: "chip chip-simulated" }, [
         el("i", { class: "chip-dot" }), el("span", { text: "Not a causal estimate" })]),
     ]));
+    const t2l = t2Caveat();
+    if (t2l) v.appendChild(t2l);
 
     if (!sweep || !sweep.length) {
       v.appendChild(emptyState("No intervention sweep in this data file",
@@ -925,8 +940,15 @@
         "Two of the four have not been written, which is stated here rather than in a footnote." }),
     ])]));
     const caps = el("div", { class: "dl" });
-    [["T1 · Persistence", "PASS", "ok", "recursive update equals full replay to 0.00e+00"],
-     ["T2 · Generativity", "PASS", "ok", "90% band covers 89.6% of held-out observations"],
+    // T1/T2 come from the run's stored results. A test the run did not record
+    // says so; it never inherits a verdict from an earlier run.
+    const ran = {};
+    (D.capability || []).forEach((t) => { ran[t.test_id] = t; });
+    const fromRun = (id, label) => ran[id]
+      ? [label, ran[id].passed ? "PASS" : "FAIL", ran[id].passed ? "ok" : "bad", ran[id].detail]
+      : [label, "NOT RECORDED", "warn", "this run stored no result for " + id];
+    [fromRun("T1", "T1 · Persistence"),
+     fromRun("T2", "T2 · Generativity"),
      ["T3 · Intervenability", "NOT IMPLEMENTED", "", "mechanism works; stability across refits untested"],
      ["T4 · Construct validity", "NOT IMPLEMENTED", "", "the dimension names remain conventions"],
     ].forEach((row) => {

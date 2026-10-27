@@ -26,11 +26,24 @@ def brier(y_true: np.ndarray, p: np.ndarray) -> float:
     return float(np.mean((np.asarray(p, dtype=float) - np.asarray(y_true, dtype=float)) ** 2))
 
 
-def reliability_table(y_true: np.ndarray, p: np.ndarray, n_bins: int = 10) -> pd.DataFrame:
-    """Predicted vs. observed frequency per bin. The raw material for ECE."""
+def reliability_table(
+    y_true: np.ndarray, p: np.ndarray, n_bins: int = 10, strategy: str = "uniform"
+) -> pd.DataFrame:
+    """Predicted vs. observed frequency per bin. The raw material for ECE.
+
+    `uniform` bins split [0, 1] evenly and are what ECE uses. `quantile` bins
+    hold equal counts, which is the only readable view when every prediction is
+    a weekly hazard under 0.1: uniform bins then put the whole cohort in bin 0.
+    """
     p = np.asarray(p, dtype=float)
     y = np.asarray(y_true, dtype=float)
-    edges = np.linspace(0.0, 1.0, n_bins + 1)
+    if strategy == "quantile":
+        edges = np.unique(np.quantile(p, np.linspace(0.0, 1.0, n_bins + 1)))
+        n_bins = max(len(edges) - 1, 1)
+    elif strategy == "uniform":
+        edges = np.linspace(0.0, 1.0, n_bins + 1)
+    else:
+        raise ValueError(f"unknown binning strategy {strategy!r}")
     idx = np.clip(np.digitize(p, edges[1:-1], right=False), 0, n_bins - 1)
     rows = []
     for b in range(n_bins):

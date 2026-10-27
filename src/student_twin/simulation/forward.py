@@ -19,6 +19,21 @@ from ..state.model import InferenceMethod, TwinParameters, TwinState, transition
 from .intervention import InterventionScenario
 
 
+def forecast_origin(states: list[TwinState], n_weeks: int, horizon: int) -> TwinState:
+    """The filtered state a K-week forecast may start from.
+
+    A forecast must end inside the course: weeks past `n_weeks - 1` do not
+    exist, so simulating them describes a module nobody was enrolled in. The
+    origin is therefore the latest state at or before `n_weeks - 1 - horizon`,
+    or the first state if the course is shorter than the horizon.
+    """
+    if not states:
+        raise ValueError("no filtered states to forecast from")
+    last_ok = n_weeks - 1 - horizon
+    eligible = [s for s in states if s.t <= last_ok]
+    return eligible[-1] if eligible else states[0]
+
+
 @dataclass
 class SimulationResult:
     """Model-generated trajectories. Not a prediction of what will happen."""
