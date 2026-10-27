@@ -64,10 +64,16 @@ is expected when the MCMC reference track is built, and not before.
 
 ## Current state
 
-Prototype 1. Runs end to end on the synthetic fixture; **214 tests pass**. T1 and
-T2 pass, T3/T4 not implemented. The twin is currently level-driven rather than
-trajectory-driven — Gate 1 weakness 1, and it is the most important open
-question for Phase 1.
+Prototype 1. **214 tests pass.** Runs end to end on the synthetic fixture (T1 and
+T2 pass) and on full OULAD (run `7b1c0dcd`, the app's latest run): twin AUC
+0.732 vs best baseline 0.676, T1 passes, **T2 fails** (over-dispersed, ratio
+5.48). T3/T4 not implemented. The twin is level-driven rather than
+trajectory-driven on both — Gate 1 weakness 1, and it is the most important open
+question for Phase 1. Results: report §7.5.
+
+T2's failure no longer withdraws the scenario screens (project decision,
+2026-10-27); they show the stored T2 result beside every forecast instead. The
+threshold itself is unchanged and must stay that way.
 
 The daily-record layer (migration `003`, `src/student_twin/daily/`,
 `api/routes_daily.py`, `web/journal.js`) is the second thing in the database
