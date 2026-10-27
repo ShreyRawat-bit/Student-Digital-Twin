@@ -81,7 +81,7 @@ from that student's own history.
 
 | Gap | Status |
 |---|---|
-| Real student data | **RUN** on OULAD (run `7b1c0dcd`). Twin AUC 0.732 vs best baseline 0.676; T2 FAILS (over-dispersed); still level-driven. See §7.5 |
+| Real student data | **RUN** on OULAD (run `f48bd969`). Twin AUC 0.736 vs best baseline 0.676; T1 and T2 pass; still level-driven. See §7.5 |
 | T3 intervention stability | **NOT IMPLEMENTED** |
 | T4 construct validity | **NOT IMPLEMENTED** — dimension names are conventions |
 | Uncertainty calibration | Nominal 95% intervals cover **72.7%** (engagement). Over-confident. |
@@ -352,15 +352,16 @@ unregistration date, and 1 withdrawal dated after its module ended. In total
 withdrawal rate is 24.8%, below the published 31.2% because pre-start
 withdrawals are not at risk.
 
-### 7.5 OULAD — first run (run `7b1c0dcd1d004635985dc3d5efbd5c19`, 2026-10-27)
+### 7.5 OULAD — current run (run `f48bd96954e546459924a137d7c483e3`, 2026-10-27)
 
 Full cohort, 29,814 enrolments, 22 presentations, each gridded to its own
-length (34-39 weeks). Default config, seed 20260813, EM off. Forward-chained
-evaluation on 365k held-out student-weeks.
+length (34-39 weeks). Default config, seed 20260813, EM off, transition and
+dispersion estimators as in A-19. Forward-chained evaluation on held-out
+student-weeks.
 
 | Model | AUC | ECE |
 |---|---|---|
-| **twin_state** | **0.732** | 0.0020 |
+| **twin_state** | **0.736** | 0.0019 |
 | gbm | 0.676 | 0.0044 |
 | rolling_features | 0.668 | 0.0064 |
 | prior_assessment | 0.663 | 0.0044 |
@@ -368,26 +369,28 @@ evaluation on 365k held-out student-weeks.
 
 | Check | Result |
 |---|---|
-| permute_student_identity | 0.391, COLLAPSED: no leakage |
-| permute_context_labels | 0.732, SURVIVED: context terms carry no signal |
-| permute_time | 0.704, SURVIVED: about 12% of the twin's lift over chance depends on week order. **Level-driven**, confirming Gate 1 weakness 1 on real data |
+| permute_student_identity | 0.384, COLLAPSED: no leakage |
+| permute_context_labels | 0.736, SURVIVED: context terms carry no signal |
+| permute_time | 0.720, SURVIVED: about 7% of the twin's lift over chance depends on week order. **Level-driven**, confirming Gate 1 weakness 1 on real data |
 | T1 sufficiency | PASS (0.00e+00) |
-| T2 generativity | **FAIL.** Coverage 96.8%, dispersion ratio 5.48 (acceptable 0.5-2.0): bands far too wide |
+| T2 generativity | **PASS.** Coverage 89.6%, dispersion ratio 1.80 (acceptable 0.5-2.0), threshold unchanged. The first run failed at 5.48; the fix was to the estimators (A-19) |
 | T3, T4 | not implemented |
 
 **What this does and does not show.** The state readout ranks weekly withdrawal
 risk better than every baseline on this cohort. It does not show that the latent
 dimensions are knowledge or motivation (T4 has not run), and it does not
-validate the simulated futures: T2 fails. By project decision the scenario
-screens stay available, carrying the T2 result beside every forecast; the T2
-threshold was not changed.
+make the simulated futures causal: T2 tests distributional plausibility only.
+T2 passes on OULAD but **fails on the synthetic fixture** (2.29), where alpha is
+still biased high (A-19), so a forecast is plausible in spread, not validated in
+its dynamics.
 
 **Defects found by running it, now fixed.** A single global course length padded
 completers of short presentations with up to five invented zero weeks (the A-13
 failure); ingest stretched stored observation grids to week 86 and stored zeros
 for channels OULAD does not carry; forecasts for completers started at course
 end and simulated weeks that do not exist. An earlier stored run
-(`121e8675...`) predates the first fix and should not be cited.
+(`121e8675...`) predates the first fix and should not be cited; neither should
+`7b1c0dcd...` (pre-A-19 estimators, T2 failed).
 
 ---
 
@@ -1455,7 +1458,7 @@ assumed `C`. **It is not evidence that support helps.**
 
 ### P0 — required before any real-data claim
 
-1. **~~Run OULAD.~~ Done (§7.5).** Next on real data: fix T2's over-dispersion (EM is the first lever). Before this the project
+1. **~~Run OULAD.~~ Done (§7.5); T2 passes on it.** Next: a bias-corrected panel estimator for alpha, which would let synthetic T2 pass too (A-19). Before this the project
    has no empirical result at all.
 2. **Confidence intervals on every metric.** 26 events is a small sample and the
    AUC comparison currently has no error bars.

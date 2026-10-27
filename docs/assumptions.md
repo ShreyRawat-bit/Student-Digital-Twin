@@ -397,6 +397,44 @@ entirely and compare. Any material change means the leak matters.
 
 ---
 
+## A-19 — Transition and dispersion estimators correct for the proxy, partially
+
+**Assume.** `alpha` and `Q` come from noisy-AR(1) moments of the engagement and
+capability proxies, after removing each context-week's cohort mean. Count
+dispersion `phi` uses the correct negative-binomial moment, measured against a
+leave-one-out proxy for any channel that is more than half of total activity.
+
+**Why.** T2 failed on OULAD with simulated futures 5.5x too wide. Removing each
+noise source in turn on a 3,000-student sample showed both `Q` and `phi` were
+inflated, and both traced to the two-stage proxy fit (A-03):
+
+| Source | Defect | Fix |
+|---|---|---|
+| `Q`, `alpha` | regressing the proxy's change on its gap counts proxy measurement noise twice in `Q` and on both sides of `alpha` | lag-0/1/2 autocovariances separate the two |
+| `Q` | cohort-wide week effects (assessment weeks) counted as individual noise | context-week mean removed first |
+| `phi` | moment estimator used `mean(mu)^2`, not `sum(mu^2)` | corrected |
+| `phi` | content views are 54% of OULAD activity and the proxy is log total activity, so the channel is regressed on itself | leave-one-out proxy for a channel above half the total |
+
+Result on OULAD (full cohort: see report §7.5): T2 passes with the threshold
+unchanged.
+
+**What is still wrong, measured on synthetic data where the truth is known.**
+
+- `alpha` is still biased high: 0.77 against a true 0.35. Even the TRUE
+  synthetic states give autocorrelation 0.34 by this moment method, against
+  0.65 implied: deviations from a short series' own mean bias it down (the
+  Nickell bias). A bias-corrected panel estimator is the fix and is not done.
+- `phi` for the dominant channel is biased low (1.8 against 4); the others are
+  close (3.5-4.2). Low is the conservative side: the filter under-trusts counts.
+- **Synthetic T2 now FAILS** (dispersion 2.29, coverage 96%). It passed before
+  only because two errors offset: an over-trusted content_view (phi 22) made
+  observation noise too small. That failure is reported, not tuned away.
+
+**How we would find out.** Fit `phi` and `Q` against smoothed states rather than
+proxies (the EM route, A-14) and compare on synthetic truth.
+
+---
+
 ## Claims this project must not make
 
 Reproduced from the Gate 1 specification, kept here because this file lives with
