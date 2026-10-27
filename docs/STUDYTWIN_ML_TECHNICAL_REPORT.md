@@ -81,7 +81,7 @@ from that student's own history.
 
 | Gap | Status |
 |---|---|
-| Real student data | **NOT RUN.** OULAD is prepared; four adapter defects remain unfixed |
+| Real student data | **NOT RUN.** OULAD adapter defects fixed on a fixture; never run on the real CSVs |
 | T3 intervention stability | **NOT IMPLEMENTED** |
 | T4 construct validity | **NOT IMPLEMENTED** — dimension names are conventions |
 | Uncertainty calibration | Nominal 95% intervals cover **72.7%** (engagement). Over-confident. |
@@ -332,12 +332,25 @@ process are the substitute, and every recovery number in §19 depends on them.
 | Withdrawal rate | 31.2% |
 | **Status** | **The adapter has never executed against real data.** |
 
-Four defects known and unfixed:
+Four defects were known. All four are now handled in the adapter and pinned by
+tests on a miniature fixture with the real column names. None of this has been
+checked against the real CSVs yet:
 
-1. `'?'` used as a missing-value sentinel in several columns.
-2. 3,538 students appear in multiple presentations and collide on `student_id`.
-3. Negative `date_unregistration` values (pre-start withdrawal).
-4. `ouelluminate` activity type has no canonical mapping.
+1. `'?'` used as a missing-value sentinel: read as missing (`na_values`).
+2. 3,538 students appear in multiple presentations: the canonical id is the
+   enrolment, `<id_student>_<context_id>` (A-18).
+3. Negative `date_unregistration` (pre-start withdrawal): excluded and counted
+   (A-18).
+4. `ouelluminate` has no canonical mapping: mapped to FORUM, like
+   `oucollaborate`. Any further unmapped type now raises, where previously it
+   silently became RESOURCE.
+
+Loading the real CSVs (adapter only, model not yet run) found two more, both
+now excluded and counted under A-18: 7 `Fail` enrolments carrying an
+unregistration date, and 1 withdrawal dated after its module ended. In total
+2,779 of 32,593 enrolments are excluded, leaving 29,814; the measured
+withdrawal rate is 24.8%, below the published 31.2% because pre-start
+withdrawals are not at risk.
 
 ---
 
@@ -1405,7 +1418,7 @@ assumed `C`. **It is not evidence that support helps.**
 
 ### P0 — required before any real-data claim
 
-1. **Run OULAD.** Fix the four adapter defects. Until this happens the project
+1. **Run OULAD.** The four adapter defects are fixed (§7.4). Until it runs the project
    has no empirical result at all.
 2. **Confidence intervals on every metric.** 26 events is a small sample and the
    AUC comparison currently has no error bars.

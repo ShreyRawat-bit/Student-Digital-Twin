@@ -23,6 +23,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
 from student_twin.config import Config, rng_for
 from student_twin.explain import explain_trajectory
@@ -211,7 +212,9 @@ def main() -> int:
         "cols": obs_cols,
         "rows": [
             {"t": int(row["t"]),
-             "v": [round(float(row[c]), 4) for c in obs_cols]}
+             # a feature with no value this week is None, never 0 (rule 8)
+             "v": [None if pd.isna(row[c]) else round(float(row[c]), 4)
+                   for c in obs_cols]}
             for _, row in feat.iterrows()
         ],
         "n": [int(x) for x in pp.sort_values("t")["n_observations"]],

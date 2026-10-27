@@ -48,6 +48,17 @@
   const pct = (v, d) => fmt(v * 100, d === undefined ? 1 : d) + "%";
   const sign = (v, d) => (v >= 0 ? "+" : "") + fmt(v, d);
 
+  /* Every "synthetic" label is read from the run's provenance. Anything other
+     than an explicit `synthetic: false` is treated as synthetic, so a missing
+     field can never promote demo output to a real-data claim. */
+  const isSynthetic = () => !(D && D.provenance && D.provenance.synthetic === false);
+  const dataLabel = () => isSynthetic() ? "synthetic" : String(D.provenance.dataset);
+  const dataChip = (synthText) => isSynthetic()
+    ? el("span", { class: "chip chip-synthetic" }, [
+        el("i", { class: "chip-dot" }), el("span", { text: synthText })])
+    : el("span", { class: "chip" }, [
+        el("i", { class: "chip-dot" }), el("span", { text: dataLabel().toUpperCase() })]);
+
   /* ============================================================
      DATA CONTRACT
      ------------------------------------------------------------
@@ -193,7 +204,7 @@
       dev < 0 ? "below own normal" : "above own normal", dev < 0 ? "down" : "up"));
     chips.appendChild(chip("Weekly hazard", pct(lastHz, 2),
       "from " + pct(D.hazard[0], 2) + " at w00", "", D.hazard));
-    chips.appendChild(chip("Observations", String(NW), "weeks, synthetic cohort", ""));
+    chips.appendChild(chip("Observations", String(NW), "weeks, " + dataLabel() + " cohort", ""));
     v.appendChild(chips);
 
     /* ---- the dominant object ---- */
@@ -289,8 +300,11 @@
     const kl = el("div", { class: "knows-list" });
     [["The latent state is not measured knowledge or motivation",
       "The construct-validity test (T4) has not been written. The dimension names are conventions."],
-     ["Nothing here describes a real student",
-      "The cohort is synthetic, generated from a known process. OULAD has never been run."],
+     isSynthetic()
+       ? ["Nothing here describes a real student",
+          "The cohort is synthetic, generated from a known process. OULAD has never been run."]
+       : ["This is an anonymised " + dataLabel().toUpperCase() + " enrolment",
+          "The trajectory is the model's reading of its digital traces, not an assessment of the person."],
      ["Hazard is not a verdict",
       "A weekly hazard of " + pct(lastHz, 2) + " is a probability under this model, not a judgement."],
      ["The replay is retrospective",
@@ -470,8 +484,7 @@
           "set point fitted from this student's own history, shrunk toward their cohort by an " +
           "amount the data decides rather than a constant we choose." }),
       ]),
-      el("span", { class: "chip chip-synthetic" }, [
-        el("i", { class: "chip-dot" }), el("span", { text: "Synthetic" })]),
+      dataChip("Synthetic"),
     ]));
 
     const two = el("div", { class: "two" });
@@ -798,8 +811,7 @@
         el("h1", { class: "view-t", text: "Model and data" }),
         el("p", { class: "view-s", text: D.provenance.note }),
       ]),
-      el("span", { class: "chip chip-synthetic" }, [
-        el("i", { class: "chip-dot" }), el("span", { text: "Synthetic cohort" })]),
+      dataChip("Synthetic cohort"),
     ]));
 
     const manifest = el("div", { class: "manifest" });
@@ -1214,7 +1226,7 @@
       el("div", { class: "ss-bar" }, [
         el("i", { class: "ss-fill", style: "width:" + Math.min(100, obsN * 5) + "%" })]),
       el("div", { class: "ss-row" }, [el("span", { text: "Data" }),
-        el("b", { text: personal ? "none" : "synthetic" })]),
+        el("b", { text: personal ? "none" : dataLabel() })]),
       el("div", { class: "ss-row" }, [el("span", { text: "Inference" }),
         el("b", { text: "laplace" })]),
       el("div", { class: "ss-row" }, [el("span", { text: "Baseline θ" }),
@@ -1228,7 +1240,9 @@
 
     side.appendChild(el("div", { class: "side-foot", html: personal
       ? "No observations collected.<br>Estimates are the cohort prior."
-      : "Synthetic cohort.<br>Never run on real OULAD data." }));
+      : isSynthetic()
+        ? "Synthetic cohort.<br>Never run on real OULAD data."
+        : "Anonymised " + dataLabel().toUpperCase() + " records.<br>Retrospective replay, not live." }));
     const back = el("button", { type: "button", class: "side-back" },
       [icon("back", 15), el("span", { text: "Back to site" })]);
     back.addEventListener("click", () => go(""));
@@ -1263,8 +1277,7 @@
     top.appendChild(el("div", { class: "prov" }, personal
       ? [el("span", { class: "chip", text: "No data source" }),
          el("span", { class: "chip", text: "Local to this device" })]
-      : [el("span", { class: "chip chip-synthetic" }, [el("i", { class: "chip-dot" }),
-          el("span", { text: D.provenance.synthetic ? "Synthetic data" : D.provenance.dataset })]),
+      : [dataChip("Synthetic data"),
          el("span", { class: "chip", text: "seed " + D.provenance.seed }),
          sourceChip()]));
     main.appendChild(top);
@@ -1284,7 +1297,10 @@
       icon(personal ? "user" : "info", 15),
       el("span", { html: personal
         ? "<b>Your Twin.</b> Zero observations collected. Every estimate here is the cohort prior."
-        : "<b>Demo Twin.</b> One synthetic student. Nothing on these screens describes a real person." }),
+        : isSynthetic()
+          ? "<b>Demo Twin.</b> One synthetic student. Nothing on these screens describes a real person."
+          : "<b>Demo Twin.</b> One anonymised " + dataLabel().toUpperCase() + " enrolment, replayed " +
+            "retrospectively. The state is the model's estimate, not the person's knowledge or motivation." }),
     ]));
 
     const bad = contractViolations();
@@ -1790,6 +1806,10 @@
         n.textContent = String(D.cohort.students);
       }
       if (k === "theta") n.textContent = fmt(theta);
+    });
+    // Landing copy carries both variants; the run's provenance picks one.
+    document.querySelectorAll("[data-when]").forEach((n) => {
+      n.hidden = (n.getAttribute("data-when") === "synthetic") !== isSynthetic();
     });
   }
 

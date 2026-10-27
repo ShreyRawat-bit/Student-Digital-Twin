@@ -402,6 +402,8 @@ section.sec { padding: var(--s9) 0; border-bottom: 1px solid var(--line); }
 .knows-col.yes .knows-item svg { color: var(--teal); }
 .knows-col.no  .knows-item svg { color: var(--amber); }
 .knows-item .sub { display: block; font-size: .78rem; color: var(--ink-3); margin-top: .12rem; }
+/* `display: block` above beats the UA [hidden] rule; data-when variants need it back. */
+.knows-item .sub[hidden] { display: none; }
 
 /* strip visual holder used by landing sim + contrast */
 .strip-vis { border: 1px solid var(--line); border-radius: var(--r-lg);

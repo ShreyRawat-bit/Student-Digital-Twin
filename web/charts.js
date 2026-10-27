@@ -675,10 +675,20 @@
       const y = T + ci * rowH;
       g.appendChild(txt({ x: L - 14, y: y + 12.5, fill: css("--ink-3"), "font-size": 10.5,
         "font-family": MONO, "text-anchor": "end" }, c.replace(/_/g, " ")));
-      const vs = rows.map((r) => r.v[ci]);
+      const vs = rows.map((r) => r.v[ci]).filter((v) => v !== null && v !== undefined);
       const mx = Math.max.apply(null, vs.map(Math.abs).concat([1e-9]));
       rows.forEach((r, i) => {
-        const v = r.v[ci], a = Math.abs(v) / mx;
+        const v = r.v[ci];
+        if (v === null || v === undefined) {
+          // Not observed: an outline, so it cannot be mistaken for a zero.
+          g.appendChild(s("rect", {
+            x: L + i * cellW + 1.5, y: y + 2.5, width: Math.max(cellW - 3, 1), height: rowH - 7,
+            rx: 2, fill: "none", stroke: css("--ink-4"), "stroke-opacity": .5,
+            "stroke-dasharray": "2 2"
+          }));
+          return;
+        }
+        const a = Math.abs(v) / mx;
         g.appendChild(s("rect", {
           x: L + i * cellW + 1, y: y + 2, width: Math.max(cellW - 2, 1), height: rowH - 6, rx: 2,
           fill: v >= 0 ? css("--teal") : css("--coral"),

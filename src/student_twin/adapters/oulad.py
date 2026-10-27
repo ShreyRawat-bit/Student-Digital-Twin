@@ -9,6 +9,11 @@ column reference below is taken from the dataset documentation. The adapter is
 covered by a structural test using a miniature fixture with the real column
 names; it has not been validated against the full 10.6M-row clickstream.
 
+The four defects found by reading the dataset documentation are handled here
+and each is pinned by a test in tests/test_adapters.py: '?' sentinels, people
+enrolled in several presentations, pre-start withdrawal (A-18), and the
+`ouelluminate` activity type.
+
 Institution-specific fields (`imd_band`, `region`, `highest_education`,
 `code_module` identity, raw `id_site`, `num_of_prev_attempts`) are deliberately
 NOT emitted as events. Gate 1 §03 places them in tier 3, excluded from the twin.
@@ -44,13 +49,20 @@ REQUIRED_FILES = [
     "vle.csv",
 ]
 
+#: OULAD writes missing values as a literal '?' (imd_band, date_registration,
+#: assessment date, score). Without this they load as strings.
+NA_VALUES = ["?"]
+
 #: OULAD `activity_type` -> canonical behaviour type.
-#: Types absent from this map fall back to RESOURCE, which is recorded in the run
-#: manifest so the fallback is visible rather than silent.
+#: A type absent from this map raises in `load`. There is no fallback: a mapping
+#: decision belongs in this table, where it can be read, not in a default.
 ACTIVITY_MAP: dict[str, CanonicalType] = {
     "forumng": CanonicalType.FORUM,
     "ouwiki": CanonicalType.FORUM,
     "oucollaborate": CanonicalType.FORUM,
+    # OU Elluminate: live web conferencing, the predecessor of oucollaborate,
+    # so it takes the same mapping.
+    "ouelluminate": CanonicalType.FORUM,
     "quiz": CanonicalType.QUIZ_ATTEMPT,
     "questionnaire": CanonicalType.QUIZ_ATTEMPT,
     "oucontent": CanonicalType.CONTENT_VIEW,
@@ -84,11 +96,34 @@ DISCIPLINE: dict[str, str] = {
 DAYS_PER_WEEK = 7
 
 
+class UnmappedActivityType(ValueError):
+    """An OULAD activity_type has no entry in ACTIVITY_MAP."""
+
+
+def _with_ids(df: pd.DataFrame) -> pd.DataFrame:
+    """Add `context_id` and an enrolment-level `student_id`.
+
+    `id_student` identifies a person, and 3,538 people are enrolled in more than
+    one presentation. Everything downstream keys a trajectory on `student_id`
+    alone, so the canonical id is the enrolment: one person in two presentations
+    is two trajectories. The person link is kept in `tier3_frame()`.
+    """
+    df = df.copy()
+    df["context_id"] = df["code_module"] + "_" + df["code_presentation"]
+    df["student_id"] = df["id_student"].astype(str) + "_" + df["context_id"]
+    return df
+
+
 class OULADAdapter(DatasetAdapter):
     name = "oulad"
 
     def __init__(self, root: str | Path = "data/raw/oulad") -> None:
         self.root = Path(root)
+        #: enrolments dropped by the last `load`, by reason. See A-18.
+        self.exclusions: dict[str, int] = {}
+
+    def _read(self, name: str, **kwargs) -> pd.DataFrame:
+        return pd.read_csv(self.root / name, na_values=NA_VALUES, **kwargs)
 
     # -- contract --------------------------------------------------------
 
@@ -136,15 +171,14 @@ class OULADAdapter(DatasetAdapter):
         if not self.is_available():
             raise RawDataMissing(self.name, self.root, REQUIRED_FILES)
 
-        info = pd.read_csv(self.root / "studentInfo.csv")
-        reg = pd.read_csv(self.root / "studentRegistration.csv")
-        courses = pd.read_csv(self.root / "courses.csv")
-        assess = pd.read_csv(self.root / "assessments.csv")
-        st_assess = pd.read_csv(self.root / "studentAssessment.csv")
-        vle_meta = pd.read_csv(self.root / "vle.csv")
+        info = _with_ids(self._read("studentInfo.csv"))
+        reg = _with_ids(self._read("studentRegistration.csv"))
+        courses = self._read("courses.csv")
+        assess = self._read("assessments.csv")
+        st_assess = self._read("studentAssessment.csv")
+        vle_meta = self._read("vle.csv")
 
-        info["context_id"] = info["code_module"] + "_" + info["code_presentation"]
-        info["student_id"] = info["id_student"].astype(str)
+        info = self._drop_unplaceable_withdrawals(info, reg, courses)
 
         if max_students_per_context is not None:
             keep = (
@@ -173,6 +207,40 @@ class OULADAdapter(DatasetAdapter):
         )
 
     # -- pieces ----------------------------------------------------------
+
+    def _drop_unplaceable_withdrawals(
+        self, info: pd.DataFrame, reg: pd.DataFrame, courses: pd.DataFrame
+    ) -> pd.DataFrame:
+        """Remove enrolments whose withdrawal cannot sit on the weekly grid.
+
+        A negative `date_unregistration` means the student left before the
+        module started: they were never at risk, and their event week would be
+        negative. A Withdrawn result with no date has no week at all. A dated
+        unregistration on an enrolment whose result is not Withdrawn contradicts
+        itself: the events would end the grid while the outcome says censored.
+        A withdrawal dated after the module ended would stretch the grid past
+        course end with weeks nobody could have studied. All four are excluded
+        and counted, never imputed (A-18).
+        """
+        unreg = reg.set_index("student_id")["date_unregistration"]
+        date = info["student_id"].map(unreg)
+        length = (info["code_module"] + "_" + info["code_presentation"]).map(
+            courses.set_index(courses["code_module"] + "_" + courses["code_presentation"])[
+                "module_presentation_length"
+            ]
+        )
+        withdrawn = info["final_result"].eq("Withdrawn")
+        pre_start = date.lt(0)
+        undated = withdrawn & date.isna()
+        conflicting = ~withdrawn & date.notna() & ~pre_start
+        after_end = withdrawn & date.gt(length)
+        self.exclusions = {
+            "withdrew_before_start": int(pre_start.sum()),
+            "withdrawn_without_date": int(undated.sum()),
+            "unregistered_but_not_withdrawn": int(conflicting.sum()),
+            "withdrawn_after_module_end": int(after_end.sum()),
+        }
+        return info[~(pre_start | undated | conflicting | after_end)]
 
     def _build_contexts(
         self, info: pd.DataFrame, courses: pd.DataFrame, assess: pd.DataFrame
@@ -211,9 +279,6 @@ class OULADAdapter(DatasetAdapter):
         return out
 
     def _build_outcomes(self, info: pd.DataFrame, reg: pd.DataFrame) -> OutcomeTable:
-        reg = reg.copy()
-        reg["context_id"] = reg["code_module"] + "_" + reg["code_presentation"]
-        reg["student_id"] = reg["id_student"].astype(str)
         merged = info.merge(
             reg[["student_id", "context_id", "date_unregistration"]],
             on=["student_id", "context_id"],
@@ -243,19 +308,27 @@ class OULADAdapter(DatasetAdapter):
 
         # --- behaviour: streamed, because studentVle is the large table -----
         site_type = vle_meta.set_index("id_site")["activity_type"].to_dict()
-        unmapped: set[str] = set()
+        unmapped = sorted(set(site_type.values()) - set(ACTIVITY_MAP))
+        if unmapped:
+            raise UnmappedActivityType(
+                f"vle.csv has activity types with no canonical mapping: {unmapped}. "
+                "Add each to ACTIVITY_MAP in adapters/oulad.py."
+            )
+        canon = {a: t.value for a, t in ACTIVITY_MAP.items()}
         chunks: list[pd.DataFrame] = []
-        for chunk in pd.read_csv(self.root / "studentVle.csv", chunksize=1_000_000):
-            chunk["student_id"] = chunk["id_student"].astype(str)
+        for chunk in self._read("studentVle.csv", chunksize=1_000_000):
+            chunk = _with_ids(chunk)
             chunk = chunk[chunk["student_id"].isin(keep_ids)]
             if chunk.empty:
                 continue
-            chunk["context_id"] = chunk["code_module"] + "_" + chunk["code_presentation"]
-            act = chunk["id_site"].map(site_type).fillna("resource")
-            unmapped |= set(act.unique()) - set(ACTIVITY_MAP)
-            chunk["canonical_type"] = (
-                act.map(lambda a: ACTIVITY_MAP.get(a, CanonicalType.RESOURCE).value)
-            )
+            act = chunk["id_site"].map(site_type)
+            if act.isna().any():
+                missing = sorted(chunk.loc[act.isna(), "id_site"].unique().tolist())[:10]
+                raise UnmappedActivityType(
+                    f"studentVle.csv references id_site values absent from vle.csv: "
+                    f"{missing}"
+                )
+            chunk["canonical_type"] = act.map(canon)
             chunk["t"] = np.floor(chunk["date"] / DAYS_PER_WEEK).astype("int64")
             chunk = chunk[chunk["t"] >= 0]
             grouped = (
@@ -278,7 +351,6 @@ class OULADAdapter(DatasetAdapter):
             )
             beh["channel"] = "behavior"
             frames.append(beh)
-        self.unmapped_activity_types = sorted(unmapped)
 
         # --- assessment: submission indicator + score -----------------------
         assess = assess.copy()
@@ -286,8 +358,9 @@ class OULADAdapter(DatasetAdapter):
         sa = st_assess.merge(
             assess[["id_assessment", "context_id", "date", "weight"]], on="id_assessment", how="left"
         )
-        sa["student_id"] = sa["id_student"].astype(str)
+        sa["student_id"] = sa["id_student"].astype(str) + "_" + sa["context_id"]
         sa = sa[sa["student_id"].isin(keep_ids)]
+        sa = sa.dropna(subset=["date_submitted"])
         if not sa.empty:
             sa["t"] = np.floor(sa["date_submitted"] / DAYS_PER_WEEK).astype("int64")
             sa = sa[sa["t"] >= 0]
@@ -303,10 +376,7 @@ class OULADAdapter(DatasetAdapter):
             frames.append(sc)
 
         # --- enrolment ------------------------------------------------------
-        reg = reg.copy()
-        reg["student_id"] = reg["id_student"].astype(str)
         reg = reg[reg["student_id"].isin(keep_ids)]
-        reg["context_id"] = reg["code_module"] + "_" + reg["code_presentation"]
         regs = reg.assign(
             t=0, canonical_type=CanonicalType.REGISTER.value, channel="enrolment", value=1.0
         )[["student_id", "context_id", "t", "canonical_type", "channel", "value"]]
@@ -335,11 +405,9 @@ class OULADAdapter(DatasetAdapter):
         """
         if not self.is_available():
             raise RawDataMissing(self.name, self.root, REQUIRED_FILES)
-        info = pd.read_csv(self.root / "studentInfo.csv")
-        info["student_id"] = info["id_student"].astype(str)
-        info["context_id"] = info["code_module"] + "_" + info["code_presentation"]
+        info = _with_ids(self._read("studentInfo.csv"))
         cols = [
-            "student_id", "context_id", "imd_band", "region", "highest_education",
+            "student_id", "context_id", "id_student", "imd_band", "region", "highest_education",
             "code_module", "num_of_prev_attempts", "age_band", "gender", "disability",
         ]
         return info[[c for c in cols if c in info.columns]].copy()

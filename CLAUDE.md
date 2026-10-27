@@ -64,7 +64,7 @@ is expected when the MCMC reference track is built, and not before.
 
 ## Current state
 
-Prototype 1. Runs end to end on the synthetic fixture; **207 tests pass**. T1 and
+Prototype 1. Runs end to end on the synthetic fixture; **212 tests pass**. T1 and
 T2 pass, T3/T4 not implemented. The twin is currently level-driven rather than
 trajectory-driven — Gate 1 weakness 1, and it is the most important open
 question for Phase 1.

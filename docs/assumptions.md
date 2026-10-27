@@ -355,6 +355,48 @@ genuinely fixed, forcing the documentation to be updated rather than drift.
 
 ---
 
+## A-18 — An OULAD trajectory is an enrolment, and pre-start withdrawals are not at risk
+
+**Assume.** The canonical `student_id` for OULAD is `<id_student>_<context_id>`:
+one person enrolled in two presentations is two trajectories. Enrolments with a
+negative `date_unregistration` (withdrew before the module started), a `Withdrawn`
+result with no unregistration date, or a dated unregistration on a result that
+is not `Withdrawn`, or a withdrawal dated after the module ended, are excluded
+from the cohort. On the real CSVs that is 2,678, 93, 7 and 1 enrolments.
+
+**Why.** 3,538 people appear in more than one presentation. The fit, the
+negative controls and the store all key a trajectory on `student_id` alone, so a
+person-level id would have merged two courses' clickstreams into one series and
+let one enrolment's set point overwrite the other's. A pre-start withdrawal has
+a negative event week: the student was never on the weekly grid, so there is no
+week at which the twin could have seen them at risk. A withdrawal with no date
+cannot be placed at all, and imputing a week would be fabrication. The third
+case was found only by inspecting the real files: nine `Fail` enrolments carry
+an unregistration date, mostly day 0 (two are also pre-start). Kept, they would
+emit a WITHDRAW event that ends the weekly grid (A-13) while the outcome table
+calls them censored. Which half of the record is right cannot be known. The
+fourth is one withdrawal on day 444 of a 268-day module: kept, it would extend
+the grid 24 weeks past course end, which is the fabricated-zeros failure A-13
+exists to prevent.
+
+**Implementation.** `adapters/oulad.py::_with_ids` and
+`_drop_unplaceable_withdrawals`. The counts are on `OULADAdapter.exclusions` and
+are added to the run's warnings. `tier3_frame()` keeps `id_student`, so the
+person link survives for analysis. Pinned by
+`test_oulad_repeat_enrolments_are_separate_trajectories` and
+`test_oulad_pre_start_withdrawal_is_excluded_and_counted`.
+
+**If wrong.** A repeat enrolment is not independent of the first: the same
+person in a training and a test presentation is a mild leak in any
+cross-presentation evaluation. Excluding pre-start withdrawals lowers the
+observed withdrawal rate below OULAD's published 31.2%, so the measured base
+rate must be reported, never the published one.
+
+**How we would find out.** Re-run evaluation with repeat enrolments dropped
+entirely and compare. Any material change means the leak matters.
+
+---
+
 ## Claims this project must not make
 
 Reproduced from the Gate 1 specification, kept here because this file lives with

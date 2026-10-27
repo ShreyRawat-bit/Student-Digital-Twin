@@ -110,7 +110,9 @@
     const obs = featNames.length ? {
       cols: featNames,
       rows: twin.observations.map((o) => ({
-        t: o.t, v: featNames.map((f) => (o.features[f] === undefined ? 0 : o.features[f])),
+        // A feature absent this week is null, never 0: an invented zero would
+        // read as observed inactivity.
+        t: o.t, v: featNames.map((f) => (o.features[f] === undefined ? null : o.features[f])),
       })),
       n: twin.observations.map((o) => Object.keys(o.channels).length),
     } : null;

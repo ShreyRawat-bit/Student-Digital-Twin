@@ -125,6 +125,9 @@ def run_pipeline(
             )
         data = adapter.load()
     log.info("loaded %s: %s", adapter_name, data.summary())
+    for reason, n in getattr(adapter, "exclusions", {}).items():
+        if n:
+            warns.append(f"{adapter_name}: excluded {n} enrolments ({reason}); see A-18")
 
     n_weeks = max((m.n_weeks for m in data.contexts.values()), default=None)
 
