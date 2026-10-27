@@ -157,14 +157,26 @@ def test_simulation_produces_a_distribution(filtered, params, config):
     assert sim.states[:, 0, 0].std() > 0, "a point forecast is not a distribution"
 
 
-def test_simulation_uncertainty_grows_with_horizon(filtered, params, config):
+def test_simulation_uncertainty_moves_toward_stationary(filtered, params, config):
+    """Forecast spread converges on the transition's stationary variance.
+
+    For z' = z + alpha (theta - z) + w, Var_h = rho^2h P0 + Vx (1 - rho^2h) with
+    rho = 1 - alpha and Vx = Q / (1 - rho^2). It GROWS only when the starting
+    uncertainty P0 is below Vx; from a wider posterior it shrinks. An earlier
+    version asserted growth unconditionally, which the model does not imply.
+    """
     traj = next(iter(filtered.values()))
     sim = simulate_forward(
         traj.current, np.zeros(params.n_dims), params, InterventionScenario.baseline(),
-        horizon=8, n_particles=400, rng=rng_for(config, "test2"),
+        horizon=8, n_particles=2000, rng=rng_for(config, "test2"),
     )
-    first, last = sim.states[:, 0, 0].std(), sim.states[:, -1, 0].std()
-    assert last > first, "process noise must accumulate over the horizon"
+    rho = 1.0 - params.alpha[0]
+    vx = params.Q[0, 0] / (1.0 - rho * rho)
+    p0 = float(np.atleast_2d(traj.current.cov)[0, 0])
+    v_last = float(sim.states[:, -1, 0].var())
+    expected = rho ** 16 * p0 + vx * (1 - rho ** 16)
+    assert abs(v_last - vx) <= abs(p0 - vx) + 0.05, "spread moved away from stationary"
+    assert v_last == pytest.approx(expected, rel=0.15)
 
 
 def test_simulation_is_reproducible_under_a_fixed_seed(filtered, params, config):
