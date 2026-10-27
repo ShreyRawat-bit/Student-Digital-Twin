@@ -69,7 +69,10 @@
     if (sim) { lo = Math.min(lo, ...sim.lo); hi = Math.max(hi, ...sim.hi); }
     const pad = (hi - lo) * 0.12; lo -= pad; hi += pad;
 
-    const total = n + nSim;
+    // A forecast is drawn from the week it was computed from, which for a
+    // student who finished the course is before their last observed week.
+    const k = sim && sim.start != null ? sim.start : n - 1;
+    const total = Math.max(n, k + 1 + nSim);
     const X = (i) => x0 + (i / Math.max(total - 1, 1)) * (x1 - x0);
     const Y = (v) => y1 - ((v - lo) / (hi - lo)) * (y1 - y0);
 
@@ -99,7 +102,7 @@
 
     /* -- simulated region: a different ground, plus a boundary -- */
     if (sim) {
-      const bx = X(n - 1);
+      const bx = X(k);
       g.appendChild(s("rect", { x: bx, y: y0, width: x1 - bx, height: y1 - y0,
         fill: cIndigoB, "fill-opacity": .022 }));
       g.appendChild(s("line", { x1: bx, x2: bx, y1: y0 - 8, y2: y1,
@@ -143,15 +146,15 @@
       // Traverse the upper boundary left to right, then the LOWER boundary
       // right to left. Walking both in the same direction closes the polygon
       // through its own middle and paints a bowtie instead of an envelope.
-      const sx = (j) => X(n - 1 + j);
-      let up = "M " + X(n - 1) + " " + Y(mean[n - 1]);
+      const sx = (j) => X(k + j);
+      let up = "M " + X(k) + " " + Y(mean[k]);
       for (let j = 0; j < nSim; j++) up += " L " + sx(j + 1) + " " + Y(sim.hi[j]);
       let dn = "";
       for (let j = nSim - 1; j >= 0; j--) dn += " L " + sx(j + 1) + " " + Y(sim.lo[j]);
-      dn += " L " + X(n - 1) + " " + Y(mean[n - 1]);
+      dn += " L " + X(k) + " " + Y(mean[k]);
       g.appendChild(s("path", { d: up + dn + " Z", fill: simFill, stroke: cIndigo,
         "stroke-width": 1, "stroke-opacity": .5, "stroke-dasharray": "4 4" }));
-      let mp = "M " + X(n - 1) + " " + Y(mean[n - 1]);
+      let mp = "M " + X(k) + " " + Y(mean[k]);
       for (let j = 0; j < nSim; j++) mp += " L " + sx(j + 1) + " " + Y(sim.med[j]);
       g.appendChild(s("path", { d: mp, fill: "none", stroke: cIndigoB, "stroke-width": 2,
         "stroke-dasharray": "7 5", "stroke-linecap": "round" }));
@@ -307,7 +310,8 @@
     const pd = (hi - lo) * .06; lo -= pd; hi += pd;
     const Rr = (v) => rIn + ((clamp(v, lo, hi) - lo) / (hi - lo)) * (rOut - rIn);
 
-    const total = n + nSim;
+    const k = sim && sim.start != null ? sim.start : n - 1;
+    const total = Math.max(n, k + 1 + nSim);
     const A0 = -145, SWEEP = 290;                    // degrees, clockwise from 12
     const Ang = (i) => (A0 + (i / (total - 1)) * SWEEP) * Math.PI / 180;
     const PX = (i, v) => CX + Rr(v) * Math.sin(Ang(i));
@@ -391,21 +395,21 @@
        paths lives on Future Lab, on a linear axis where it works.  */
     const fut = s("g", { class: "tf-layer", "data-layer": "futures" });
     if (sim) {
-      let up = "M " + PX(n - 1, mean[n - 1]) + " " + PY(n - 1, mean[n - 1]);
-      for (let j = 0; j < nSim; j++) up += " L " + PX(n + j, sim.hi[j]) + " " + PY(n + j, sim.hi[j]);
+      let up = "M " + PX(k, mean[k]) + " " + PY(k, mean[k]);
+      for (let j = 0; j < nSim; j++) up += " L " + PX(k + 1 + j, sim.hi[j]) + " " + PY(k + 1 + j, sim.hi[j]);
       let dn = "";
-      for (let j = nSim - 1; j >= 0; j--) dn += " L " + PX(n + j, sim.lo[j]) + " " + PY(n + j, sim.lo[j]);
-      dn += " L " + PX(n - 1, mean[n - 1]) + " " + PY(n - 1, mean[n - 1]);
+      for (let j = nSim - 1; j >= 0; j--) dn += " L " + PX(k + 1 + j, sim.lo[j]) + " " + PY(k + 1 + j, sim.lo[j]);
+      dn += " L " + PX(k, mean[k]) + " " + PY(k, mean[k]);
       fut.appendChild(s("path", { d: up + dn + " Z", fill: cIndigoB, "fill-opacity": .06,
         stroke: cIndigoB, "stroke-width": 1, "stroke-opacity": .3, "stroke-dasharray": "4 4" }));
-      let md = "M " + PX(n - 1, mean[n - 1]) + " " + PY(n - 1, mean[n - 1]);
-      for (let j = 0; j < nSim; j++) md += " L " + PX(n + j, sim.med[j]) + " " + PY(n + j, sim.med[j]);
+      let md = "M " + PX(k, mean[k]) + " " + PY(k, mean[k]);
+      for (let j = 0; j < nSim; j++) md += " L " + PX(k + 1 + j, sim.med[j]) + " " + PY(k + 1 + j, sim.med[j]);
       fut.appendChild(s("path", { d: md, fill: "none", stroke: cIndigoB, "stroke-width": 1.8,
         "stroke-dasharray": "6 5", "stroke-linecap": "round", "stroke-opacity": .9 }));
       for (let j = 0; j < nSim; j++) {
         fut.appendChild(s("line", {
-          x1: PX(n + j, sim.lo[j]), y1: PY(n + j, sim.lo[j]),
-          x2: PX(n + j, sim.hi[j]), y2: PY(n + j, sim.hi[j]),
+          x1: PX(k + 1 + j, sim.lo[j]), y1: PY(k + 1 + j, sim.lo[j]),
+          x2: PX(k + 1 + j, sim.hi[j]), y2: PY(k + 1 + j, sim.hi[j]),
           stroke: cIndigoB, "stroke-width": 1, "stroke-opacity": .13 }));
       }
     }
@@ -478,7 +482,8 @@
     (o.paths || []).forEach((p) => p.forEach((v) => { lo = Math.min(lo, v); hi = Math.max(hi, v); }));
     const pad = (hi - lo) * .1; lo -= pad; hi += pad;
 
-    const total = n + nS;
+    const k = o.start != null ? o.start : n - 1;
+    const total = Math.max(n, k + 1 + nS);
     const X = (i) => x0 + (i / (total - 1)) * (x1 - x0);
     const Y = (v) => y1 - ((v - lo) / (hi - lo)) * (y1 - y0);
 
@@ -496,7 +501,7 @@
         "font-family": MONO, "text-anchor": "end" }, v.toFixed(step < 1 ? 1 : 0)));
     }
 
-    const bx = X(n - 1);
+    const bx = X(k);
     g.appendChild(s("rect", { x: bx, y: y0, width: x1 - bx, height: y1 - y0,
       fill: css("--indigo-b"), "fill-opacity": .022 }));
     g.appendChild(s("line", { x1: bx, x2: bx, y1: y0 - 8, y2: y1, stroke: cIndigo,
@@ -512,8 +517,8 @@
       "font-family": MONO, "letter-spacing": ".6" }, "OWN BASELINE " + f2(theta)));
 
     (o.paths || []).forEach((p) => {
-      let d = "M " + X(n - 1) + " " + Y(obs[n - 1]);
-      for (let j = 0; j < Math.min(p.length, nS); j++) d += " L " + X(n + j) + " " + Y(p[j]);
+      let d = "M " + X(k) + " " + Y(obs[k]);
+      for (let j = 0; j < Math.min(p.length, nS); j++) d += " L " + X(k + 1 + j) + " " + Y(p[j]);
       g.appendChild(s("path", { d: d, fill: "none", stroke: css("--indigo-b"),
         "stroke-width": .9, "stroke-opacity": .2, "stroke-linejoin": "round" }));
     });
@@ -521,14 +526,14 @@
     br.forEach((b) => {
       const fill = hatch(defs, uid("bh"), b.color, b.active ? .1 : .035);
       // Upper boundary forward, lower boundary BACKWARD - see stateRibbon.
-      let up = "M " + X(n - 1) + " " + Y(obs[n - 1]), dn = "";
-      for (let j = 0; j < nS; j++) up += " L " + X(n + j) + " " + Y(b.hi[j]);
-      for (let j = nS - 1; j >= 0; j--) dn += " L " + X(n + j) + " " + Y(b.lo[j]);
-      dn += " L " + X(n - 1) + " " + Y(obs[n - 1]);
+      let up = "M " + X(k) + " " + Y(obs[k]), dn = "";
+      for (let j = 0; j < nS; j++) up += " L " + X(k + 1 + j) + " " + Y(b.hi[j]);
+      for (let j = nS - 1; j >= 0; j--) dn += " L " + X(k + 1 + j) + " " + Y(b.lo[j]);
+      dn += " L " + X(k) + " " + Y(obs[k]);
       g.appendChild(s("path", { d: up + dn + " Z", fill: fill, stroke: b.color,
         "stroke-width": 1, "stroke-opacity": b.active ? .55 : .18, "stroke-dasharray": "4 4" }));
-      let mp = "M " + X(n - 1) + " " + Y(obs[n - 1]);
-      for (let j = 0; j < nS; j++) mp += " L " + X(n + j) + " " + Y(b.med[j]);
+      let mp = "M " + X(k) + " " + Y(obs[k]);
+      for (let j = 0; j < nS; j++) mp += " L " + X(k + 1 + j) + " " + Y(b.med[j]);
       g.appendChild(s("path", { d: mp, fill: "none", stroke: b.color,
         "stroke-width": b.active ? 2.4 : 1.4, "stroke-opacity": b.active ? 1 : .4,
         "stroke-dasharray": "7 5", "stroke-linecap": "round" }));
@@ -551,7 +556,7 @@
     for (let i = 0; i < total; i += 4) fticks.push(i);
     if (fticks[fticks.length - 1] !== total - 1) fticks.push(total - 1);
     fticks.forEach((i) => {
-      g.appendChild(txt({ x: X(i), y: y1 + 19, fill: i >= n ? cIndigo : cInk4, "font-size": 10,
+      g.appendChild(txt({ x: X(i), y: y1 + 19, fill: i > k ? cIndigo : cInk4, "font-size": 10,
         "font-family": MONO, "text-anchor": "middle" }, "w" + i));
     });
     return g;

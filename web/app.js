@@ -223,7 +223,11 @@
     panel.appendChild(el("div", { class: "panel-h" }, [
       el("div", {}, [
         el("h2", { class: "panel-t", text: "Where is this student, relative to their own normal?" }),
-        el("p", { class: "panel-s", text: NW + " observed weeks, then eight simulated. " +
+        el("p", { class: "panel-s", text: NW + " observed weeks" +
+          (D.sim && D.sim.start != null && D.sim.start < NW - 1
+            ? ", with eight weeks simulated from week " + D.sim.start +
+              " so the forecast stays inside the course and can be read against what happened. "
+            : ", then eight simulated. ") +
           "The band's thickness is the 95% credible interval; hover any week to inspect it." }),
       ]),
       ribbonKey(),
@@ -270,7 +274,7 @@
 
     const ribbon = C.stateRibbon({
       mean: st.eng, sd: st.eng_sd, theta: theta, h: 520,
-      sim: { lo: D.sim.base_lo, med: D.sim.base_med, hi: D.sim.base_hi },
+      sim: { lo: D.sim.base_lo, med: D.sim.base_med, hi: D.sim.base_hi, start: D.sim.start },
       onHover: paintReadout,
       onSelect: (i) => { currentWeek = i; ribbon.setWeek(i); paintReadout(i); },
       label: "Engagement for the demo student across " + NW +
@@ -374,7 +378,7 @@
     const rHost = el("div", {});
     ribbon = C.stateRibbon({
       mean: st.eng, sd: st.eng_sd, theta: theta, h: 380,
-      sim: { lo: D.sim.base_lo, med: D.sim.base_med, hi: D.sim.base_hi },
+      sim: { lo: D.sim.base_lo, med: D.sim.base_med, hi: D.sim.base_hi, start: D.sim.start },
       onSelect: (i) => setWeek(i),
       label: "Engagement across " + NW + " weeks with the selected week marked",
     });
@@ -617,6 +621,7 @@
 
       chartHost.innerHTML = "";
       chartHost.appendChild(C.fanChart({
+        start: D.sim.start,
         obs: st.eng, theta: theta, h: 400,
         paths: SCEN[active].paths,
         branches: SCEN.map((sc, i) => ({ color: sc.color, med: sc.med, lo: sc.lo, hi: sc.hi,
@@ -763,6 +768,7 @@
 
       chartHost.innerHTML = "";
       chartHost.appendChild(C.fanChart({
+        start: D.sim.start,
         obs: st.eng, theta: theta, h: 380,
         paths: alt.d === 0 ? (D.sim.particles || []) : [],
         branches: [
@@ -831,7 +837,7 @@
 
     const manifest = el("div", { class: "manifest" });
     const co = D.cohort || {};
-    [["Students", co.students == null ? "\u2014" : String(co.students), "trajectories fitted"],
+    [["Students", co.students == null ? "\u2014" : String(co.students), "stored for display"],
      ["Person-period rows", co.rows == null ? "\u2014" : String(co.rows), "forward-chained"],
      ["Events", co.events == null ? "\u2014" : String(co.events),
       co.rate == null ? "positives in evaluation" : pct(co.rate, 1) + " of rows"],
@@ -870,10 +876,24 @@
     });
     tb.appendChild(tbody);
     perf.appendChild(el("div", { class: "tw" }, [tb]));
-    perf.appendChild(el("div", { class: "note warn" }, [icon("alert", 16),
-      el("div", { html: "<b>The twin does not win on calibration.</b> Its ECE is worse than " +
-        "three of the four baselines. That is in the table because deleting it would be the " +
-        "dishonest choice, and because a well-calibrated wrong answer is still wrong." })]));
+    // The calibration verdict is computed from this run's rows: a sentence
+    // written for one run is false for the next.
+    const ms = D.metrics || [];
+    const tw = ms.find((m) => m.model_name === "twin_state");
+    const others = ms.filter((m) => m.model_name !== "twin_state" && m.model_name !== "majority");
+    if (tw && others.length) {
+      const better = others.filter((m) => m.ece < tw.ece).length;
+      perf.appendChild(better
+        ? el("div", { class: "note warn" }, [icon("alert", 16),
+            el("div", { html: "<b>The twin does not win on calibration.</b> Its ECE is worse than " +
+              better + " of the " + others.length + " non-trivial baselines. That is in the table " +
+              "because deleting it would be the dishonest choice, and because a well-calibrated " +
+              "wrong answer is still wrong." })])
+        : el("div", { class: "note" }, [icon("info", 16),
+            el("div", { html: "<b>Lowest ECE of the non-trivial models in this run.</b> Weekly " +
+              "hazards here are all below 10%, so uniform-bin ECE mostly measures whether the " +
+              "average rate is right; it says little about calibration within the low range." })]));
+    }
     v.appendChild(perf);
 
     /* negative controls */
@@ -1406,7 +1426,7 @@
     const stage = el("div", { class: "tf-stage" });
     const dial = C.twinField({
       mean: st.eng, sd: st.eng_sd, theta: theta,
-      sim: { lo: D.sim.base_lo, med: D.sim.base_med, hi: D.sim.base_hi },
+      sim: { lo: D.sim.base_lo, med: D.sim.base_med, hi: D.sim.base_hi, start: D.sim.start },
     });
     stage.appendChild(dial);
     wrap.appendChild(stage);
@@ -1798,6 +1818,7 @@
   /** Observed history, then a real fan of simulated futures. */
   function landingSim(host) {
     host.appendChild(C.fanChart({
+      start: D.sim.start,
       obs: st.eng, theta: theta, h: 360,
       paths: (D.sim && D.sim.particles) || [],
       branches: [{ color: css("--indigo-b"), med: D.sim.base_med, lo: D.sim.base_lo,

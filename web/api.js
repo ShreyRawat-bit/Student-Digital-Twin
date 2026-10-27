@@ -151,6 +151,9 @@
       cum_risk: twin.hazard.map((h) => h.cum_risk),
       sim: base ? {
         weeks: bq ? bq.t : [],
+        // index of the week the forecast was computed from; null = last observed
+        start: (bq && bq.t.length && s0) ? (s0.t.indexOf(bq.t[0] - 1) >= 0
+          ? s0.t.indexOf(bq.t[0] - 1) : null) : null,
         base_med: bq ? bq.q50 : [], base_lo: bq ? bq.q05 : [], base_hi: bq ? bq.q95 : [],
         alt_med: aq ? aq.q50 : [], alt_lo: aq ? aq.q05 : [], alt_hi: aq ? aq.q95 : [],
         base_risk: base.cum_risk, alt_risk: alt ? alt.cum_risk : base.cum_risk,
