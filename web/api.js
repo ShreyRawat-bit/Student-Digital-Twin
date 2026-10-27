@@ -452,5 +452,22 @@
     deleteActivity: (pid, aid) =>
       send("DELETE", "/api/profiles/" + enc(pid) + "/activities/" + enc(aid)),
   };
+  /** Goals, tasks and the Today screen. Same rule as `daily`: no shaping,
+      no local fallback, and a failure surfaces with the server's sentence. */
+  const P = (pid) => "/api/profiles/" + enc(pid);
+  window.ST_Api.planner = {
+    today: (pid) => send("GET", P(pid) + "/today"),
+    checkin: (pid, body) => send("PUT", P(pid) + "/checkin", body),
+    goals: (pid) => send("GET", P(pid) + "/goals"),
+    createGoal: (pid, body) => send("POST", P(pid) + "/goals", body),
+    updateGoal: (pid, gid, body) => send("PUT", P(pid) + "/goals/" + enc(gid), body),
+    deleteGoal: (pid, gid) => send("DELETE", P(pid) + "/goals/" + enc(gid)),
+    suggestInto: (pid, gid) => send("POST", P(pid) + "/goals/" + enc(gid) + "/suggest"),
+    addTask: (pid, gid, body) => send("POST", P(pid) + "/goals/" + enc(gid) + "/tasks", body),
+    updateTask: (pid, tid, body) => send("PUT", P(pid) + "/tasks/" + enc(tid), body),
+    deleteTask: (pid, tid) => send("DELETE", P(pid) + "/tasks/" + enc(tid)),
+    preview: (kind, title, deadline) => send("GET", "/api/planner/suggest?kind=" +
+      enc(kind) + "&title=" + enc(title) + (deadline ? "&deadline=" + enc(deadline) : "")),
+  };
   window.ST_Api.send = send;
 })();

@@ -1,0 +1,80 @@
+/* ============================================================
+   StudyTwin  ·  Goals, tasks and Today
+   Built on the tokens in app.css and the field styles in
+   onboarding.css (.inp, .seg) and journal.css (.jn-fld, .jn-err).
+   ============================================================ */
+
+.pl .panel { margin-bottom: var(--s5); }
+.pl-sub { margin: var(--s6) 0 var(--s4); color: var(--ink-3); }
+
+/* ---- a task row -------------------------------------------------- */
+.pl-list { display: flex; flex-direction: column; gap: 2px; }
+.pl-task {
+  display: flex; align-items: center; gap: var(--s3);
+  padding: .55rem .65rem; border-radius: var(--r-md);
+  background: var(--surface-2); border: 1px solid transparent;
+}
+.pl-task:hover { border-color: var(--line-2); }
+.pl-task.overdue { border-left: 2px solid var(--coral); }
+.pl-task.done .pl-task-t { color: var(--ink-3); text-decoration: line-through; }
+
+.pl-box {
+  flex: 0 0 auto; width: 22px; height: 22px; display: grid; place-items: center;
+  border: 1.5px solid var(--line-3); border-radius: var(--r-sm);
+  background: var(--surface-3); color: #04100F; cursor: pointer;
+}
+.pl-box:hover { border-color: var(--teal); }
+.pl-box.on { background: var(--teal); border-color: var(--teal); }
+.pl-box:focus-visible { outline: 2px solid var(--teal-b); outline-offset: 2px; }
+
+.pl-task-b { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.pl-task-t { font-size: .92rem; color: var(--ink); overflow-wrap: anywhere; }
+.pl-task-m { font-size: .74rem; color: var(--ink-3); margin-top: .1rem; }
+.pl-task.overdue .pl-task-m { color: var(--coral-b); }
+
+.pl-eff {
+  flex: 0 0 auto; font-family: var(--mono); font-size: .7rem; color: var(--ink-3);
+  border: 1px solid var(--line-2); border-radius: var(--r-sm); padding: .05rem .35rem;
+}
+.pl-x {
+  flex: 0 0 auto; background: none; border: 0; color: var(--ink-4);
+  font-size: 1.1rem; line-height: 1; padding: .1rem .3rem; cursor: pointer;
+}
+.pl-x:hover { color: var(--coral-b); }
+
+/* ---- goal progress ------------------------------------------------ */
+.pl-goal.dim { opacity: .7; }
+.pl-prog {
+  display: grid; grid-template-columns: auto 1fr; gap: .35rem var(--s3);
+  align-items: center; margin-bottom: var(--s4);
+}
+.pl-pct { font-family: var(--mono); font-size: .95rem; color: var(--ink); min-width: 4.5rem; }
+.pl-bar { height: 6px; background: var(--surface-3); border-radius: 3px; overflow: hidden; }
+.pl-bar i { display: block; height: 100%; background: var(--teal); }
+.pl-stats { grid-column: 1 / -1; font-size: .78rem; color: var(--ink-3); }
+
+/* ---- forms --------------------------------------------------------- */
+.pl-check { display: flex; gap: .55rem; align-items: center; font-size: .88rem;
+            color: var(--ink-2); margin-bottom: var(--s4); }
+.pl-check input { accent-color: var(--teal); width: 16px; height: 16px; }
+
+.pl-add {
+  display: grid; grid-template-columns: 1fr 10rem auto auto; gap: var(--s2);
+  align-items: center; margin: var(--s3) 0;
+}
+.pl-add .inp { padding: .55rem .7rem; font-size: .9rem; }
+.pl-add .jn-err { grid-column: 1 / -1; }
+
+.pl-preview { margin-top: var(--s3); display: flex; flex-direction: column; gap: 2px; }
+.pl-prev-r {
+  display: grid; grid-template-columns: 4rem 1fr auto; gap: var(--s3);
+  font-size: .86rem; color: var(--ink-2); padding: .3rem .5rem;
+  background: var(--surface-2); border-radius: var(--r-sm);
+}
+.pl-prev-d { font-family: var(--mono); font-size: .76rem; color: var(--ink-3); }
+
+@media (max-width: 640px) {
+  .pl-add { grid-template-columns: 1fr 1fr; }
+  .pl-add .inp:first-child { grid-column: 1 / -1; }
+}
+.pl-summary { margin: 0; font-size: .95rem; color: var(--ink-2); line-height: 1.55; }

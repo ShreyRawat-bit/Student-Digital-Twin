@@ -732,3 +732,114 @@ class Repository:
             if day_id:
                 self.touch_day(day_id)
         return cur.rowcount > 0
+
+    # ================================================================
+    # GOALS AND TASKS
+    # ----------------------------------------------------------------
+    # The same ownership rule as daily records: every method takes
+    # `profile_id` and reaches a goal or task only through it. A task id
+    # from another profile resolves to nothing, not to somebody else's row.
+    # ================================================================
+
+    def create_goal(self, profile_id: str, fields: dict[str, Any]) -> str:
+        now = self._now()
+        goal_id = uuid.uuid4().hex
+        self.db.execute(
+            """INSERT INTO goals (goal_id, profile_id, title, kind, course, deadline,
+                                  status, created_at, updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?)""",
+            (goal_id, profile_id, fields["title"].strip(), fields["kind"],
+             fields.get("course"), fields.get("deadline"),
+             fields.get("status") or "active", now, now))
+        self.db.conn.commit()
+        return goal_id
+
+    def goals(self, profile_id: str) -> list[dict[str, Any]]:
+        """Active goals first, soonest deadline first, open-ended last."""
+        return self.db.query(
+            """SELECT * FROM goals WHERE profile_id = ?
+               ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'done' THEN 1 ELSE 2 END,
+                        deadline IS NULL, deadline, created_at""",
+            (profile_id,))
+
+    def goal(self, profile_id: str, goal_id: str) -> dict[str, Any] | None:
+        return self.db.one(
+            "SELECT * FROM goals WHERE profile_id = ? AND goal_id = ?",
+            (profile_id, goal_id))
+
+    _GOAL_UPDATABLE = ("title", "kind", "course", "deadline", "status")
+
+    def update_goal(self, profile_id: str, goal_id: str, fields: dict[str, Any]) -> bool:
+        cols = [c for c in self._GOAL_UPDATABLE if c in fields]
+        if not cols:
+            return False
+        assigns = ", ".join(f"{c} = ?" for c in cols)
+        cur = self.db.execute(
+            f"UPDATE goals SET {assigns}, updated_at = ? "
+            "WHERE profile_id = ? AND goal_id = ?",
+            (*[fields[c] for c in cols], self._now(), profile_id, goal_id))
+        self.db.conn.commit()
+        return cur.rowcount > 0
+
+    def delete_goal(self, profile_id: str, goal_id: str) -> bool:
+        cur = self.db.execute(
+            "DELETE FROM goals WHERE profile_id = ? AND goal_id = ?", (profile_id, goal_id))
+        self.db.conn.commit()
+        return cur.rowcount > 0
+
+    def create_tasks(self, profile_id: str, goal_id: str,
+                     items: list[dict[str, Any]], source: str = "student") -> list[str]:
+        """Append tasks to a goal in one transaction, in the order given."""
+        now = self._now()
+        seq = int(self.db.scalar(
+            "SELECT COALESCE(MAX(seq), -1) + 1 FROM tasks WHERE goal_id = ?",
+            (goal_id,)) or 0)
+        ids = []
+        with transaction(self.db.conn):
+            for i, t in enumerate(items):
+                task_id = uuid.uuid4().hex
+                self.db.execute(
+                    """INSERT INTO tasks (task_id, goal_id, profile_id, seq, title, due_date,
+                                          effort, done_on, source, created_at, updated_at)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                    (task_id, goal_id, profile_id, seq + i, t["title"].strip(),
+                     t.get("due_date"), int(t.get("effort") or 2), t.get("done_on"),
+                     source, now, now))
+                ids.append(task_id)
+            self.db.execute("UPDATE goals SET updated_at = ? WHERE goal_id = ?",
+                            (now, goal_id))
+        return ids
+
+    def tasks(self, profile_id: str, goal_id: str | None = None) -> list[dict[str, Any]]:
+        if goal_id is None:
+            return self.db.query(
+                "SELECT * FROM tasks WHERE profile_id = ? ORDER BY goal_id, seq",
+                (profile_id,))
+        return self.db.query(
+            "SELECT * FROM tasks WHERE profile_id = ? AND goal_id = ? ORDER BY seq",
+            (profile_id, goal_id))
+
+    def task(self, profile_id: str, task_id: str) -> dict[str, Any] | None:
+        return self.db.one(
+            "SELECT * FROM tasks WHERE profile_id = ? AND task_id = ?",
+            (profile_id, task_id))
+
+    _TASK_UPDATABLE = ("title", "due_date", "effort", "done_on")
+
+    def update_task(self, profile_id: str, task_id: str, fields: dict[str, Any]) -> bool:
+        cols = [c for c in self._TASK_UPDATABLE if c in fields]
+        if not cols:
+            return False
+        assigns = ", ".join(f"{c} = ?" for c in cols)
+        cur = self.db.execute(
+            f"UPDATE tasks SET {assigns}, updated_at = ? "
+            "WHERE profile_id = ? AND task_id = ?",
+            (*[fields[c] for c in cols], self._now(), profile_id, task_id))
+        self.db.conn.commit()
+        return cur.rowcount > 0
+
+    def delete_task(self, profile_id: str, task_id: str) -> bool:
+        cur = self.db.execute(
+            "DELETE FROM tasks WHERE profile_id = ? AND task_id = ?", (profile_id, task_id))
+        self.db.conn.commit()
+        return cur.rowcount > 0

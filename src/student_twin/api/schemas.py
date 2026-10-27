@@ -682,3 +682,165 @@ class DailyVocabulary(BaseModel):
     metrics: list[MetricSpec]
     reflection_prompts: list[VocabularyItem]
     sources: list[str]
+
+
+# ================================================================ planner
+#
+# Goals and tasks. Raw student input like the daily records, owned by a
+# profile, never model input. Dates are ISO strings validated by pattern
+# here and by CHECK constraints in migration 004.
+
+_ISO = r"^\d{4}-\d{2}-\d{2}$"
+GoalKind = Literal["exam", "assignment", "skill", "habit"]
+GoalStatus = Literal["active", "done", "archived"]
+
+
+class GoalCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=MAX_TITLE_CHARS)
+    kind: GoalKind
+    course: str | None = Field(default=None, max_length=120)
+    deadline: str | None = Field(
+        default=None, pattern=_ISO,
+        description="Required for exam and assignment goals; optional otherwise.")
+    suggest_plan: bool = Field(
+        default=False,
+        description="Also create the rule-based suggested task list. The student "
+                    "can edit or delete every task afterwards.")
+
+    @model_validator(mode="after")
+    def _deadline_where_needed(self) -> "GoalCreate":
+        if self.kind in ("exam", "assignment") and not self.deadline:
+            raise ValueError(f"an {self.kind} goal needs a deadline")
+        return self
+
+
+class GoalUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=MAX_TITLE_CHARS)
+    kind: GoalKind | None = None
+    course: str | None = Field(default=None, max_length=120)
+    deadline: str | None = Field(default=None, pattern=_ISO)
+    status: GoalStatus | None = None
+
+
+class TaskCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=MAX_TITLE_CHARS)
+    due_date: str | None = Field(default=None, pattern=_ISO)
+    effort: int = Field(default=2, ge=1, le=3, description="1 small, 2 medium, 3 large.")
+
+
+class TaskUpdate(BaseModel):
+    """Partial update. `done` ticks or unticks; the server stamps the date."""
+
+    title: str | None = Field(default=None, min_length=1, max_length=MAX_TITLE_CHARS)
+    due_date: str | None = Field(default=None, pattern=_ISO)
+    effort: int | None = Field(default=None, ge=1, le=3)
+    done: bool | None = Field(
+        default=None,
+        description="True ticks the task as done today; false reopens it. The "
+                    "completion date is stamped by the server, never sent.")
+
+
+class TaskOut(BaseModel):
+    task_id: str
+    goal_id: str
+    seq: int
+    title: str
+    due_date: str | None
+    effort: int
+    done_on: str | None = Field(description="Date ticked. Null = still open.")
+    source: Literal["student", "suggested"]
+    status: Literal["done", "open", "overdue"] = Field(
+        description="Derived from done_on, due_date and today.")
+    created_at: str
+    updated_at: str
+
+
+class GoalProgress(BaseModel):
+    """DERIVED from the goal's tasks. Counts, not a model estimate."""
+
+    n_tasks: int
+    n_done: int
+    effort_total: int
+    effort_done: int
+    percent: float | None = Field(
+        description="Effort-weighted percent done. Null when the goal has no "
+                    "tasks: 0% would claim nothing was done toward a plan that "
+                    "does not exist yet.")
+    overdue: int
+    on_time_rate: float | None = Field(
+        description="Share of completed dated tasks ticked by their due date. "
+                    "Null until one has been completed.")
+
+
+class GoalOut(BaseModel):
+    goal_id: str
+    title: str
+    kind: GoalKind
+    course: str | None
+    deadline: str | None
+    status: GoalStatus
+    days_left: int | None = Field(description="Days from today to the deadline.")
+    progress: GoalProgress
+    tasks: list[TaskOut]
+    created_at: str
+    updated_at: str
+    model_input: bool = Field(default=False, description="False. Plans are raw input.")
+
+
+class PlanPreview(BaseModel):
+    tasks: list[TaskCreate]
+    note: str
+
+
+class WeekTasks(BaseModel):
+    """DERIVED counts over this week's tasks: the candidate pilot channels (A-07)."""
+
+    start_date: str
+    end_date: str
+    due: int
+    done_of_due: int
+    on_time: int
+    late: int
+    open_overdue: int
+    completed: int
+
+
+class TodayTask(TaskOut):
+    goal_title: str
+
+
+class CheckIn(BaseModel):
+    """Today's optional check-in, as recorded. Absent fields were not entered."""
+
+    focus: float | None = None
+    stress: float | None = None
+    study_minutes: int | None = None
+    note: str | None = None
+
+
+class CheckInUpdate(BaseModel):
+    focus: int | None = Field(default=None, ge=1, le=5)
+    stress: int | None = Field(default=None, ge=1, le=5)
+    study_minutes: int | None = Field(default=None, ge=1, le=1440)
+    note: str | None = Field(default=None, max_length=MAX_DETAIL_CHARS)
+
+
+class TodayOut(BaseModel):
+    """Everything the Today screen shows. Raw rows plus derived counts."""
+
+    today: str
+    due_today: list[TodayTask]
+    overdue: list[TodayTask]
+    upcoming: list[TodayTask] = Field(description="Open tasks due in the next 7 days.")
+    done_today: list[TodayTask]
+    checkin: CheckIn
+    week: WeekTasks
+    week_minutes: int = Field(description="Study minutes logged this week.")
+    week_activities_without_duration: int
+    streak_days: int = Field(
+        description="Consecutive days up to today on which at least one task was "
+                    "ticked. Today counts only once something is ticked.")
+    model_input: bool = Field(
+        default=False,
+        description="False. Tasks and check-ins are recorded for a future refit "
+                    "(A-07); nothing here moves the twin's state.")

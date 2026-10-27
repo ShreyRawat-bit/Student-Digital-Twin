@@ -1047,42 +1047,60 @@
       });
     })();
 
-    /* ---- the journal, given the prominence it needs ---- */
-    const jn = el("section", { class: "panel" });
-    jn.appendChild(el("div", { class: "panel-h" }, [el("div", {}, [
-      el("h2", { class: "panel-t", text: "Your daily record" }),
-      el("p", { class: "panel-s", text: "The part of your Twin you can actually " +
-        "fill in: what you did each day, how it went, and what you made of it. " +
-        "Stored in the database, so it is still there after a refresh, on any " +
-        "browser pointed at the same API." }),
+    /* ---- the plan: what this Twin can actually do for a student today ---- */
+    const plan = el("section", { class: "panel" });
+    plan.appendChild(el("div", { class: "panel-h" }, [el("div", {}, [
+      el("h2", { class: "panel-t", text: "Your plan" }),
+      el("p", { class: "panel-s", text: "Goals broken into dated tasks. Tick them off on " +
+        "the Today screen and progress updates as you go." }),
     ])]));
-    const jnActs = el("div", { class: "hero-cta" });
-    const jnGo = el("button", { type: "button", class: "btn btn-primary" },
-      [el("span", { text: "Open the daily journal" }), icon("arrow", 16)]);
-    jnGo.addEventListener("click", () => go("twin/journal"));
-    jnActs.appendChild(jnGo);
-    jn.appendChild(jnActs);
-    jn.appendChild(el("div", { class: "note" }, [icon("info", 16),
-      el("div", { html: "<b>Raw, derived and model output are three different " +
-        "things.</b> What you write is raw. The weekly totals the journal shows " +
-        "are derived from it and labelled that way. Neither is model input — " +
-        "the estimates on this page still come from the cohort prior." })]));
-    v.appendChild(jn);
+    const planBody = el("p", { class: "pl-summary", text: "Reading your plan…" });
+    plan.appendChild(planBody);
+    const planActs = el("div", { class: "hero-cta", style: "margin-top:1rem" });
+    const toToday = el("button", { type: "button", class: "btn btn-primary" },
+      [el("span", { text: "Open Today" }), icon("arrow", 16)]);
+    toToday.addEventListener("click", () => go("twin/today"));
+    const toGoals = el("button", { type: "button", class: "btn btn-ghost", text: "Goals" });
+    toGoals.addEventListener("click", () => go("twin/goals"));
+    planActs.appendChild(toToday);
+    planActs.appendChild(toGoals);
+    plan.appendChild(planActs);
+    v.appendChild(plan);
+    (function () {
+      const pid = window.ST_Journal && window.ST_Journal.profileId();
+      if (!pid || !window.ST_Api || !window.ST_Api.planner) {
+        planBody.textContent = "No goals yet. Create one to get a suggested schedule.";
+        return;
+      }
+      window.ST_Api.planner.today(pid).then((t) => {
+        const w = t.week;
+        const open = t.due_today.length + t.overdue.length;
+        planBody.textContent = (open
+          ? open + " task" + (open === 1 ? "" : "s") + " to do today" +
+            (t.overdue.length ? " (" + t.overdue.length + " overdue)" : "") + ". "
+          : "Nothing due today. ") +
+          (w.due ? w.done_of_due + " of " + w.due + " tasks due this week done." : "") +
+          (t.streak_days ? " Streak: " + t.streak_days + " day" +
+            (t.streak_days === 1 ? "" : "s") + "." : "");
+      }).catch(() => {
+        planBody.textContent = "No goals yet, or the API is not reachable.";
+      });
+    })();
 
     const learn = el("section", { class: "learning" });
-    learn.appendChild(el("h2", { class: "panel-t", text: "Your Twin has nothing to show yet, and that is correct" }));
+    learn.appendChild(el("h2", { class: "panel-t", text: "Why your twin's state is not moving yet" }));
     learn.appendChild(el("p", { style: "max-width:70ch",
-      text: "A trajectory needs observations. Yours has none, so the filter has nothing to " +
-        "update on and your state sits at the cohort prior with the widest uncertainty the " +
-        "model can express. Drawing a line here would be fabrication, so there is no line." }));
+      text: "The twin's state is estimated by a model fitted on university click data " +
+        "(OULAD). It has never seen a task tick or a check-in, so it has no rule yet for what " +
+        "they say about engagement, and inventing one would be fabrication. Your state " +
+        "therefore sits at the cohort prior, with the widest uncertainty the model can express." }));
     learn.appendChild(el("p", { style: "max-width:70ch",
-      text: "The prototype cannot collect weekly behavioural observations — that requires a " +
-        "connection to a learning platform, which does not exist. What it can collect is " +
-        "your own account of each day, and that is what the daily journal is for. Those " +
-        "records are stored in the database and are not model input either; they are read " +
-        "back, aggregated into weekly summaries, and labelled as raw throughout." }));
+      text: "What changes that is data. Every tick and check-in is stored the same way for " +
+        "every student, so once a group of students has used the planner for a few weeks the " +
+        "model can be refitted on these channels. From then on your own entries update your " +
+        "twin each week, judged against your own normal." }));
     const acts = el("div", { class: "hero-cta", style: "margin-top:1.5rem" });
-    const b1 = el("button", { type: "button", class: "btn btn-primary" },
+    const b1 = el("button", { type: "button", class: "btn btn-ghost" },
       // NW, not 20. The demo run's length is a property of the ingest, and a
       // literal here would start lying the first time somebody runs
       // ingest_run.py with a different --weeks.
@@ -1099,7 +1117,9 @@
     const rec = el("section", { class: "panel" });
     rec.appendChild(el("div", { class: "panel-h" }, [el("div", {}, [
       el("h2", { class: "panel-t", text: "What is stored, and what it is used for" }),
-      el("p", { class: "panel-s", text: "On this device only. No account, no server, no network request." }),
+      el("p", { class: "panel-s", text: "Your answers live on this device. Goals, tasks, check-ins and " +
+        "daily records are stored in the app's database under your profile, with no account " +
+        "or login yet." }),
     ])]));
     const dl = el("div", { class: "dl" });
     const pid = window.ST_Journal ? window.ST_Journal.profileId() : null;
@@ -1112,7 +1132,7 @@
         String(p.baseline.study_hours), "Stored as context"],
       ["Consent given", p.consent ? "yes" : "no", "Profile only"],
       ["Server record", pid ? pid.slice(0, 8) : "none",
-        pid ? "row in the profiles table; daily records hang off it"
+        pid ? "row in the profiles table; goals, tasks and days hang off it"
             : "not saved to the database yet"],
     ];
     rows.forEach((row) => {
@@ -1126,23 +1146,23 @@
     rec.appendChild(dl);
     rec.appendChild(el("div", { class: "note warn" }, [icon("alert", 16),
       el("div", { html: "<b>None of this is model input.</b> The inference model learns from " +
-        "weekly behavioural observations. Self-reported answers and daily records are kept " +
-        "as context for a future version and are labelled that way throughout." })]));
+        "weekly behavioural observations. Your answers, goals, task ticks and check-ins are " +
+        "kept for a future refit and are labelled that way throughout." })]));
 
     /* Deleting has to reach the server now, because the Twin is no longer
        only local. Clearing localStorage alone would orphan the profile row
        and every day hanging off it, which is the opposite of what the
        button says it does. */
     const del = el("button", { type: "button", class: "btn btn-ghost", style: "margin-top:1.25rem",
-      text: pid ? "Delete my Twin and every day I recorded" : "Delete my Twin from this device" });
+      text: pid ? "Delete my Twin and everything I recorded" : "Delete my Twin from this device" });
     const delNote = el("p", { class: "jn-hint", style: "margin-top:.5rem" });
     let armed = false;
     del.addEventListener("click", async () => {
       if (pid && !armed) {
         armed = true;
         del.textContent = "Delete permanently — click again";
-        delNote.textContent = "This erases the profile row and, by cascade, every day, " +
-          "activity, rating and note you recorded. There is no undo.";
+        delNote.textContent = "This erases the profile row and, by cascade, every goal, " +
+          "task, day, rating and note you recorded. There is no undo.";
         return;
       }
       del.disabled = true;
@@ -1154,7 +1174,7 @@
           // row behind while the UI claims the Twin is gone.
           del.disabled = false;
           armed = false;
-          del.textContent = "Delete my Twin and every day I recorded";
+          del.textContent = "Delete my Twin and everything I recorded";
           delNote.innerHTML = "<b>Nothing was deleted.</b> " +
             (err && err.message ? err.message : String(err));
           return;
@@ -1162,6 +1182,7 @@
         window.ST_Journal.clearProfileId();
       }
       if (window.ST_Journal) window.ST_Journal.reset();
+      if (window.ST_Planner) window.ST_Planner.reset();
       Store.clear();
       if (window.ST_Onboarding) window.ST_Onboarding.reset();
       go("");
@@ -1197,11 +1218,37 @@
   }
 
   /* ============================================================
+     TODAY and GOALS  —  mounted from planner.js
+     ============================================================ */
+  function plannerView(which) {
+    if (!window.ST_Planner || !window.ST_Journal) {
+      return emptyState("The planner did not load",
+        "<code>planner.js</code> is missing or threw while parsing. Reload the page; " +
+        "if it persists, check the browser console.", "err");
+    }
+    const raw = Store.read2();
+    const folded = raw ? v2fold(raw) : Store.read();
+    if (!folded) {
+      return emptyState("No Twin on this device",
+        "Goals and tasks belong to a Twin, and there is not one yet. " +
+        "<a class='link-btn' href='#/onboarding' data-go='onboarding'>Create your Twin</a>");
+    }
+    return window.ST_Planner[which](Object.assign({ local: raw || {} }, OB_CTX));
+  }
+  function viewToday() { return plannerView("today"); }
+  function viewGoals() { return plannerView("goals"); }
+
+  /* ============================================================
      SHELL
      ============================================================ */
   const VIEWS = {
     mytwin:   { label: "My Twin",   icon: "user",   render: viewMyTwin,  mode: "personal", group: "Subject" },
-    journal:  { label: "Daily journal", icon: "clock", render: viewJournal, mode: "personal", group: "Subject" },
+    today:    { label: "Today",     icon: "check",  render: viewToday,   mode: "personal", group: "Subject" },
+    goals:    { label: "Goals",     icon: "chart",  render: viewGoals,   mode: "personal", group: "Subject" },
+    // Off the menu: Today's check-in writes into the same daily records, so
+    // the journal is a second, longer way into one history. Still reachable
+    // at #/twin/journal; nothing it stored is lost.
+    journal:  { label: "Daily journal", icon: "clock", render: viewJournal, mode: "personal", group: "Subject", hidden: true },
     home:     { label: "Twin Home", icon: "home",   render: viewHome,    mode: "demo", group: "Subject" },
     timeline: { label: "Timeline",  icon: "clock",  render: viewTimeline, mode: "demo", group: "Subject" },
     deep:     { label: "Deep Dive", icon: "layers", render: viewDeep,    mode: "demo", group: "Subject" },
@@ -1232,7 +1279,7 @@
 
     const nav = el("nav", { class: "side-nav", "aria-label": "Application" });
     let lastGroup = null;
-    Object.entries(VIEWS).filter(([, c]) => c.mode === mode).forEach(([k, cfg]) => {
+    Object.entries(VIEWS).filter(([, c]) => c.mode === mode && !c.hidden).forEach(([k, cfg]) => {
       if (cfg.group !== lastGroup) {
         nav.appendChild(el("div", { class: "side-sec", text: cfg.group }));
         lastGroup = cfg.group;

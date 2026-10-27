@@ -45,6 +45,10 @@ source of truth; `docs/assumptions.md` is normative for anything the code does.
   — `test_daily_records_do_not_hang_off_a_model_run` asserts it.
 - Week numbering exists once, in `daily/calendar.py`. `week_index` is a cached
   derivation of `date` and is re-derived whenever the anchor moves.
+- `planner/` has the same boundary as `daily/` (may import `daily`, nothing else
+  in the package) — `test_the_planner_package_does_not_import_the_model_or_the_store`.
+- A task's `done_on` is stamped by the server when it is ticked, never accepted
+  from a client: the on-time rate is the signal the planner exists to collect.
 
 ## Conventions
 
@@ -64,7 +68,7 @@ is expected when the MCMC reference track is built, and not before.
 
 ## Current state
 
-Prototype 1. **214 tests pass.** Runs end to end on full OULAD (run
+Prototype 1. **242 tests pass.** Runs end to end on full OULAD (run
 `f48bd969`, the app's latest run): twin AUC 0.736 vs best baseline 0.676, T1 and
 T2 pass. On the synthetic fixture T1 passes and **T2 fails** (2.29): `alpha` is
 still biased high by the proxy panel (A-19). T3/T4 not implemented. The twin is
@@ -80,3 +84,12 @@ The daily-record layer (migration `003`, `src/student_twin/daily/`,
 after model output, and the first a person can write to. It is raw input,
 aggregated on read, and consumed by no model. `docs/DAILY_RECORDS.md` is the
 reference; read §5 of it before saying anything about what the model uses.
+
+The planner (migration `004`, `src/student_twin/planner/`, `api/routes_goals.py`,
+`web/planner.js`) is the personal side's main screen: goals with rule-based
+suggested plans, tasks ticked on a Today screen, and an optional check-in that
+writes focus, stress, study minutes and a note into the day's daily record. The
+journal page is off the menu (still at `#/twin/journal`). Ticks and check-ins
+are stored identically for every student because they are the channels a pilot
+cohort refit would use (A-07); like daily records, they are **not model input**
+and rule 7 applies to them unchanged.

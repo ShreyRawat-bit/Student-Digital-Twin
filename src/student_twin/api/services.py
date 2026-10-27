@@ -13,11 +13,12 @@ values the model already produced, and the response says so.
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from ..daily import calendar as cal
 from ..daily.aggregate import WeekRollup, rollup_week, rollup_weeks
+from ..planner import goal_progress, week_task_summary
 from ..store.repository import Repository
 from .schemas import (
     ActivityOut,
@@ -25,11 +26,14 @@ from .schemas import (
     AttributionStep,
     BaselineEstimate,
     CategoryTotalOut,
+    CheckIn,
     CohortPoint,
     DailyTimeline,
     DayDetail,
     DaySlot,
     ForecastQuantiles,
+    GoalOut,
+    GoalProgress,
     HazardPoint,
     MetricSummaryOut,
     OwnDistribution,
@@ -37,11 +41,15 @@ from .schemas import (
     ScenarioForecast,
     StateSeries,
     StudentSummary,
+    TaskOut,
     TimelineWeek,
+    TodayOut,
+    TodayTask,
     TwinPayload,
     WeekDetail,
     WeekObservations,
     WeekRollupOut,
+    WeekTasks,
 )
 
 SIM_DISCLAIMER = (
@@ -445,4 +453,145 @@ def timeline(repo: Repository, profile_id: str) -> DailyTimeline:
         last_date=max(dates) if dates else None,
         today=today,
         rollups=rollups,
+    )
+
+
+# ================================================================ planner
+#
+# Goals, tasks and the Today screen. Everything below is a count or a
+# lookup over rows the student wrote; nothing is estimated.
+
+#: The activity a check-in's study minutes are stored as. One per day,
+#: found again by this title so a second save updates it rather than
+#: adding another hour of study that never happened.
+CHECKIN_STUDY_TITLE = "Study time (check-in)"
+
+
+def _task_status(row: dict[str, Any], today: str) -> str:
+    if row.get("done_on"):
+        return "done"
+    if row.get("due_date") and row["due_date"] < today:
+        return "overdue"
+    return "open"
+
+
+def task_out(row: dict[str, Any], today: str) -> TaskOut:
+    return TaskOut(
+        task_id=row["task_id"], goal_id=row["goal_id"], seq=row["seq"],
+        title=row["title"], due_date=row["due_date"], effort=row["effort"],
+        done_on=row["done_on"], source=row["source"],
+        status=_task_status(row, today),
+        created_at=row["created_at"], updated_at=row["updated_at"])
+
+
+def goal_out(repo: Repository, profile_id: str, row: dict[str, Any],
+             today: str) -> GoalOut:
+    tasks = repo.tasks(profile_id, row["goal_id"])
+    days_left = None
+    if row.get("deadline"):
+        days_left = (cal.parse_date(row["deadline"]) - cal.parse_date(today)).days
+    return GoalOut(
+        goal_id=row["goal_id"], title=row["title"], kind=row["kind"],
+        course=row["course"], deadline=row["deadline"], status=row["status"],
+        days_left=days_left,
+        progress=GoalProgress(**goal_progress(tasks, today)),
+        tasks=[task_out(t, today) for t in tasks],
+        created_at=row["created_at"], updated_at=row["updated_at"])
+
+
+def read_checkin(day: dict[str, Any] | None) -> CheckIn:
+    """Today's check-in as recorded. A field not entered stays None."""
+    if not day:
+        return CheckIn()
+    obs = day.get("observations") or {}
+    study = next((a for a in day.get("activities") or []
+                  if a["title"] == CHECKIN_STUDY_TITLE), None)
+    return CheckIn(
+        focus=obs.get("focus"), stress=obs.get("stress"),
+        study_minutes=study["minutes"] if study else None,
+        note=(day.get("reflections") or {}).get("notes"))
+
+
+def save_checkin(repo: Repository, profile_id: str, iso: str,
+                 fields: dict[str, Any]) -> None:
+    """Merge the check-in into the day's existing record.
+
+    Only the check-in's own fields change. Other metrics and prose the
+    student wrote in the same day survive, because a check-in that wiped
+    a sleep rating entered elsewhere would be silent data loss. A field
+    sent as null is cleared.
+    """
+    day_id = repo.day_id_for(profile_id, iso) or repo.create_day(profile_id, iso)
+    day = repo.day(profile_id, iso) or {}
+    obs = dict(day.get("observations") or {})
+    refl = dict(day.get("reflections") or {})
+    for metric in ("focus", "stress"):
+        if metric in fields:
+            if fields[metric] is None:
+                obs.pop(metric, None)
+            else:
+                obs[metric] = float(fields[metric])
+    if "note" in fields:
+        note = (fields["note"] or "").strip()
+        if note:
+            refl["notes"] = note
+        else:
+            refl.pop("notes", None)
+    repo.replace_observations(day_id, obs)
+    repo.replace_reflections(day_id, refl)
+
+    if "study_minutes" in fields:
+        study = next((a for a in day.get("activities") or []
+                      if a["title"] == CHECKIN_STUDY_TITLE), None)
+        mins = fields["study_minutes"]
+        if mins is None:
+            if study:
+                repo.delete_activity(study["activity_id"])
+        elif study:
+            repo.update_activity(study["activity_id"], {"minutes": int(mins)})
+        else:
+            repo.create_activity(day_id, {"title": CHECKIN_STUDY_TITLE,
+                                          "category": "study", "minutes": int(mins)})
+
+
+def _streak(done_dates: set[str], today: str) -> int:
+    d = cal.parse_date(today)
+    if d.isoformat() not in done_dates:
+        d -= timedelta(days=1)
+    n = 0
+    while d.isoformat() in done_dates:
+        n += 1
+        d -= timedelta(days=1)
+    return n
+
+
+def today_view(repo: Repository, profile_id: str, today: str) -> TodayOut:
+    goals = {g["goal_id"]: g for g in repo.goals(profile_id)}
+    active = {gid for gid, g in goals.items() if g["status"] == "active"}
+    tasks = repo.tasks(profile_id)
+
+    def tt(row: dict[str, Any]) -> TodayTask:
+        return TodayTask(**task_out(row, today).model_dump(),
+                         goal_title=goals[row["goal_id"]]["title"])
+
+    horizon = (cal.parse_date(today) + timedelta(days=7)).isoformat()
+    open_active = [t for t in tasks if not t["done_on"] and t["goal_id"] in active]
+    by_due = sorted(open_active, key=lambda t: (t["due_date"] or "9999", t["seq"]))
+
+    mon = cal.monday_of(today)
+    week_days = repo.days_between(profile_id, mon.isoformat(),
+                                  (mon + timedelta(days=6)).isoformat())
+    acts = [a for d in week_days for a in d["activities"]]
+
+    return TodayOut(
+        today=today,
+        due_today=[tt(t) for t in by_due if t["due_date"] == today],
+        overdue=[tt(t) for t in by_due if t["due_date"] and t["due_date"] < today],
+        upcoming=[tt(t) for t in by_due if t["due_date"] and today < t["due_date"] <= horizon],
+        done_today=[tt(t) for t in tasks if t["done_on"] == today],
+        checkin=read_checkin(repo.day(profile_id, today)),
+        week=WeekTasks(**week_task_summary(tasks, today, today)),
+        week_minutes=sum(int(a["minutes"]) for a in acts if a["minutes"] is not None),
+        week_activities_without_duration=sum(1 for a in acts if a["minutes"] is None),
+        streak_days=_streak({t["done_on"] for t in tasks if t["done_on"]}, today),
     )
