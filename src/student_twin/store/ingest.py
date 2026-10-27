@@ -208,8 +208,15 @@ def ingest_run(
         # Re-derived from the stored events by the same function the filter
         # consumed, rather than carried on PipelineResult. It is a deterministic
         # reshape of the input, not a recomputation of any model quantity.
-        obs_df = observation_frame(result.data.events)
-        channels = [c.value for c in CanonicalType if c.value in obs_df.columns]
+        obs_df = observation_frame(
+            result.data.events,
+            n_weeks={cid: m.n_weeks for cid, m in result.data.contexts.items()},
+        )
+        # Only channels the dataset declares. weekly_pivot fills every canonical
+        # column with 0, and a stored 0 for a channel the dataset cannot carry
+        # would read as a measured absence (rule 8).
+        channels = [c.value for c in CanonicalType
+                    if c.value in obs_df.columns and c.value in cov.available]
         if len(obs_df) and channels:
             sub = obs_df[obs_df["student_id"].isin(keep)]
             orows = []

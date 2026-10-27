@@ -10,6 +10,8 @@ covariate vector.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 import numpy as np
 import pandas as pd
 
@@ -77,7 +79,7 @@ def build_context_covariates(
     events: EventTable,
     contexts: dict[str, ContextMetadata],
     *,
-    n_weeks: int | None = None,
+    n_weeks: int | Mapping[str, int] | None = None,
 ) -> pd.DataFrame:
     """One row per (context, week) with the tier-2 vector."""
     rows: list[dict] = []
@@ -93,7 +95,12 @@ def build_context_covariates(
                 due_weeks[str(cid)] = {int(t) for t, n in counts.items() if n >= threshold}
 
     for cid, meta in contexts.items():
-        horizon = int(n_weeks if n_weeks is not None else meta.n_weeks)
+        if n_weeks is None:
+            horizon = int(meta.n_weeks)
+        elif isinstance(n_weeks, Mapping):
+            horizon = int(n_weeks[cid])
+        else:
+            horizon = int(n_weeks)
         due = due_weeks.get(cid, set())
         for t in range(horizon):
             rows.append(

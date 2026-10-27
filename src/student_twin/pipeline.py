@@ -129,7 +129,9 @@ def run_pipeline(
         if n:
             warns.append(f"{adapter_name}: excluded {n} enrolments ({reason}); see A-18")
 
-    n_weeks = max((m.n_weeks for m in data.contexts.values()), default=None)
+    # Each context keeps its own length. One global maximum would pad every
+    # shorter course with weeks nobody could have studied (A-13).
+    n_weeks = {cid: m.n_weeks for cid, m in data.contexts.items()} or None
 
     # -- features --------------------------------------------------------
     with _timed(timings, "features"):
@@ -232,7 +234,7 @@ def run_capability_tests(r: PipelineResult, cfg: Config | None = None) -> list:
 
     cfg = cfg or r.config
     setpoints = getattr(r.params, "student_setpoints", {}) or {}
-    ofr_all = observation_frame(r.data.events)
+    ofr_all = observation_frame(r.data.events, n_weeks=course_lengths(r))
 
     # T1 on the longest trajectory
     sid = max(r.trajectories, key=lambda s: len(r.trajectories[s]))
@@ -271,3 +273,8 @@ def run_capability_tests(r: PipelineResult, cfg: Config | None = None) -> list:
         checks.append(posterior_predictive_check(sim, act, "content_view"))
     t2 = check_T2_generativity(checks)
     return [t1, t2]
+
+
+def course_lengths(r: PipelineResult) -> dict[str, int]:
+    """Per-context course length in weeks, as the pipeline gridded it."""
+    return {cid: m.n_weeks for cid, m in r.data.contexts.items()}

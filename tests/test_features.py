@@ -8,7 +8,7 @@ import pytest
 
 from student_twin.config import FeatureConfig
 from student_twin.features import REGISTRY
-from student_twin.features.tier1 import TIER1_FEATURES, build_tier1
+from student_twin.features.tier1 import TIER1_FEATURES, build_tier1, observation_frame
 from student_twin.schema import CanonicalEvent, CanonicalType, Channel, EventTable
 
 
@@ -126,3 +126,21 @@ def test_empty_input_returns_empty_frame():
     out = build_tier1(EventTable.empty(), FeatureConfig())
     assert out.empty
     assert set(TIER1_FEATURES) <= set(out.columns)
+
+
+def test_grid_stops_at_each_courses_own_end(small_data, config):
+    """A shorter course must not be padded to the longest course's length.
+
+    The pipeline once gridded every OULAD context to the global maximum of 39
+    weeks, giving completers of a 34-week course five invented zero weeks.
+    """
+    ctxs = sorted(small_data.events.df["context_id"].astype(str).unique())
+    lengths = {c: 12 for c in ctxs}
+    lengths[ctxs[0]] = 7
+    obs = observation_frame(small_data.events, n_weeks=lengths)
+    feats = build_tier1(small_data.events, config.features, n_weeks=lengths)
+    for frame in (obs, feats):
+        last = frame.groupby("context_id", observed=True)["t"].max()
+        assert last[ctxs[0]] <= 6
+        for c in ctxs[1:]:
+            assert last[c] <= 11

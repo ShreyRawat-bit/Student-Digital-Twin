@@ -12,6 +12,8 @@ the project, so `tests/test_features.py` asserts it directly.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 import numpy as np
 import pandas as pd
 
@@ -97,7 +99,17 @@ TIER1_FEATURES: tuple[str, ...] = tuple(s.name for s in _SPECS)
 _INACTIVE_CAP = 4.0
 
 
-def student_horizons(events: EventTable, n_weeks: int) -> pd.DataFrame:
+#: A course length: one int for every context, or one per context_id. Contexts
+#: in a real dataset differ in length (OULAD: 34 to 39 weeks), and a single
+#: global length pads every shorter course with weeks that do not exist.
+Horizon = int | Mapping[str, int]
+
+
+def _max_weeks(n_weeks: Horizon) -> int:
+    return int(max(n_weeks.values())) if isinstance(n_weeks, Mapping) else int(n_weeks)
+
+
+def student_horizons(events: EventTable, n_weeks: Horizon) -> pd.DataFrame:
     """Last week each student was actually at risk, per (student, context).
 
     A student who withdraws in week 6 has no week 7. Extending a dense grid past
@@ -117,15 +129,23 @@ def student_horizons(events: EventTable, n_weeks: int) -> pd.DataFrame:
         .rename("last_week").reset_index()
     )
     out = keys.merge(last, on=["student_id", "context_id"], how="left")
-    out["last_week"] = out["last_week"].fillna(n_weeks - 1).astype(int)
-    out["last_week"] = out["last_week"].clip(0, n_weeks - 1)
+    if isinstance(n_weeks, Mapping):
+        cap = out["context_id"].astype(str).map(n_weeks)
+        if cap.isna().any():
+            missing = sorted(out.loc[cap.isna(), "context_id"].astype(str).unique())[:5]
+            raise ValueError(f"no course length for contexts {missing}")
+        cap = cap.astype(int) - 1
+    else:
+        cap = pd.Series(int(n_weeks) - 1, index=out.index)
+    out["last_week"] = out["last_week"].fillna(cap).astype(int)
+    out["last_week"] = out["last_week"].clip(lower=0, upper=cap)
     return out
 
 
-def _at_risk_grid(events: EventTable, horizon: int) -> pd.DataFrame:
+def _at_risk_grid(events: EventTable, horizon: Horizon) -> pd.DataFrame:
     """Dense (student, context, week) grid truncated at each student's last week."""
     keys = events.df[["student_id", "context_id"]].drop_duplicates()
-    grid = keys.merge(pd.DataFrame({"t": np.arange(horizon)}), how="cross")
+    grid = keys.merge(pd.DataFrame({"t": np.arange(_max_weeks(horizon))}), how="cross")
     hz = student_horizons(events, horizon)
     grid = grid.merge(hz, on=["student_id", "context_id"], how="left")
     grid = grid[grid["t"] <= grid["last_week"]].drop(columns=["last_week"])
@@ -147,7 +167,7 @@ def build_tier1(
     events: EventTable,
     config: FeatureConfig | None = None,
     *,
-    n_weeks: int | None = None,
+    n_weeks: Horizon | None = None,
 ) -> pd.DataFrame:
     """Build the tier-1 matrix, one row per (student, context, at-risk week).
 
@@ -161,7 +181,7 @@ def build_tier1(
     if wide.empty:
         return pd.DataFrame(columns=["student_id", "context_id", "t", *TIER1_FEATURES])
 
-    horizon = int(n_weeks if n_weeks is not None else wide["t"].max() + 1)
+    horizon = n_weeks if n_weeks is not None else int(wide["t"].max() + 1)
     grid = _at_risk_grid(events, horizon)
     df = grid.merge(wide, on=["student_id", "context_id", "t"], how="left")
 
@@ -256,7 +276,7 @@ def build_tier1(
     return out.reset_index(drop=True)
 
 
-def observation_frame(events: EventTable, n_weeks: int | None = None) -> pd.DataFrame:
+def observation_frame(events: EventTable, n_weeks: Horizon | None = None) -> pd.DataFrame:
     """Raw weekly observations the state filter consumes.
 
     Distinct from the feature matrix: the filter needs counts and the submission
@@ -268,7 +288,7 @@ def observation_frame(events: EventTable, n_weeks: int | None = None) -> pd.Data
     wide = events.weekly_pivot()
     if wide.empty:
         return wide
-    horizon = int(n_weeks if n_weeks is not None else wide["t"].max() + 1)
+    horizon = n_weeks if n_weeks is not None else int(wide["t"].max() + 1)
     grid = _at_risk_grid(events, horizon)
     df = grid.merge(wide, on=["student_id", "context_id", "t"], how="left")
     for c in BEHAVIOR_COLS:
