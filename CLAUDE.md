@@ -20,11 +20,12 @@ source of truth; `docs/assumptions.md` is normative for anything the code does.
    T4 has not run (A-06).
 6. **Expose failures.** A failing capability test is a result. Do not tune a
    threshold to make it pass.
-7. **Never claim daily records feed the model.** They are persisted, aggregated
-   and displayed. No emission model has been fitted for a self-reported scale, so
-   feeding one in would mean inventing a loading — which is rule 1. The correct
-   route is a new adapter declaring `lifestyle` / `self_report` available, plus a
-   refit (A-07). `model_input: false` is on every daily payload.
+7. **Be exact about what feeds the model.** The OULAD research pipeline uses no
+   daily records. The *live twin* (`moodle/twin.py`) does use one: weekly study
+   minutes from check-ins, as a count channel with an ASSUMED loading (copied
+   from `content_view`), flagged `assumed_loading` and explained in the UI.
+   Focus, stress, notes and ticks feed nothing. `model_input: false` on daily
+   payloads refers to the research pipeline.
 8. **Never show a value a student did not enter.** A metric with no row is
    absent, not zero. A sum over activities that lack durations travels with
    `activities_without_duration` so it cannot read as a total.
@@ -38,6 +39,9 @@ source of truth; `docs/assumptions.md` is normative for anything the code does.
   through the schema.
 - There is no tier-3 feature builder. The absence is the enforcement.
 - `state/`, `models/`, `simulation/`, `evaluation/` must not import an adapter.
+- `moodle/` may import `state/` and `simulation/` (the live twin runs the
+  filter); nothing in `state/`, `models/`, `simulation/`, `evaluation/` may
+  import `moodle/`.
 - `daily/` must not import an adapter, the store, or anything under `state/`,
   `models/`, `simulation/`, `evaluation/`. It is the raw-input layer and the seam
   a future adapter would attach to; a dependency in either direction collapses it.
@@ -50,9 +54,33 @@ source of truth; `docs/assumptions.md` is normative for anything the code does.
 - A task's `done_on` is stamped by the server when it is ticked, never accepted
   from a client: the on-time rate is the signal the planner exists to collect.
 
+## The live twin (Moodle) - the real-world side
+
+The project changed owner on 2026-12-03 and was pivoted from a research
+prototype to something students use. The new owner relaxed the scope rules
+(not the integrity ones: rules 1, 2, 5 and 6 still stand).
+
+- Migration `005`, `src/student_twin/moodle/` (client, fetch, ics, sample, twin),
+  `api/routes_moodle.py`, `web/moodle.js`. Tests: `tests/test_moodle.py`.
+- A student connects Moodle (password -> mobile-service token, pasted token,
+  calendar .ics link, or labelled sample data). Fetch is per-step tolerant;
+  what failed goes in `notes` and the matching channel is declared unavailable.
+- `run_live_twin` runs the stored OULAD run's alpha/Q/loadings on the student's
+  own complete weeks, with every intercept RE-ANCHORED to the student's own
+  average (platform scales differ). This is an assumption, listed in the
+  payload's `assumptions`. The current, incomplete week is never modelled.
+- Moodle deadlines are imported into the planner once (`moodle_goal_links`);
+  deleted goals stay deleted; submitted ones are closed.
+- Mentor view (`#/mentor`, `GET /api/mentor/overview`) lists only profiles
+  with `share_with_mentor = 1`; an access code gates it (default
+  `mentor1234`, override with `STUDYTWIN_MENTOR_CODE`).
+- Tokens are stored in plain text in SQLite. Fine locally; encrypt before any
+  public deployment.
+
 ## Conventions
 
-- Python 3.13 via `py -3.13`. The bare `python` on PATH is 3.11 and lacks sklearn.
+- Use the project venv: `.venv/Scripts/python.exe` (Python 3.11, has every
+  dependency). `py -3.13` is not installed on this machine.
 - Config is TOML through stdlib `tomllib`. No PyYAML.
 - Source files are ASCII. A cleanup pass replaced em dashes because the Windows
   console renders them as mojibake in script output.
@@ -68,7 +96,7 @@ is expected when the MCMC reference track is built, and not before.
 
 ## Current state
 
-Prototype 1. **242 tests pass.** Runs end to end on full OULAD (run
+Prototype 1 plus the live twin. **258 tests pass.** Runs end to end on full OULAD (run
 `f48bd969`, the app's latest run): twin AUC 0.736 vs best baseline 0.676, T1 and
 T2 pass. On the synthetic fixture T1 passes and **T2 fails** (2.29): `alpha` is
 still biased high by the proxy panel (A-19). T3/T4 not implemented. The twin is

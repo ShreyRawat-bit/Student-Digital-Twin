@@ -23,6 +23,7 @@ from . import services
 from .deps import get_repo, get_settings_dep, resolve_run
 from .routes_daily import router as daily_router
 from .routes_goals import router as goals_router
+from .routes_moodle import router as moodle_router
 from .schemas import (
     CapabilityTestRow,
     CohortPoint,
@@ -52,6 +53,8 @@ router = APIRouter(prefix="/api")
 router.include_router(daily_router)
 # Goals and tasks: the planning half of what a student writes.
 router.include_router(goals_router)
+# Moodle: real coursework, the live twin, and the mentor view.
+router.include_router(moodle_router)
 
 
 # ------------------------------------------------------------------- meta

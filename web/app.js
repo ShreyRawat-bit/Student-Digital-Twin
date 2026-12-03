@@ -1236,15 +1236,38 @@
     return window.ST_Planner[which](Object.assign({ local: raw || {} }, OB_CTX));
   }
   function viewToday() { return plannerView("today"); }
+
+  /* ============================================================
+     LIVE TWIN and MOODLE  —  mounted from moodle.js
+     ============================================================ */
+  function moodleView(which) {
+    if (!window.ST_Moodle || !window.ST_Journal) {
+      return emptyState("The Moodle module did not load",
+        "<code>moodle.js</code> is missing or threw while parsing. Reload the page; " +
+        "if it persists, check the browser console.", "err");
+    }
+    const raw = Store.read2();
+    const folded = raw ? v2fold(raw) : Store.read();
+    if (!folded) {
+      return emptyState("No Twin on this device",
+        "Create your Twin first; it takes a minute. " +
+        "<a class='link-btn' href='#/onboarding' data-go='onboarding'>Create your Twin</a>");
+    }
+    return window.ST_Moodle[which](Object.assign({ local: raw || {} }, OB_CTX));
+  }
+  function viewLive() { return moodleView("live"); }
+  function viewMoodle() { return moodleView("moodle"); }
   function viewGoals() { return plannerView("goals"); }
 
   /* ============================================================
      SHELL
      ============================================================ */
   const VIEWS = {
-    mytwin:   { label: "My Twin",   icon: "user",   render: viewMyTwin,  mode: "personal", group: "Subject" },
+    live:     { label: "Live Twin", icon: "twin",   render: viewLive,    mode: "personal", group: "Subject" },
+    moodle:   { label: "Moodle",    icon: "refresh", render: viewMoodle, mode: "personal", group: "Subject" },
     today:    { label: "Today",     icon: "check",  render: viewToday,   mode: "personal", group: "Subject" },
     goals:    { label: "Goals",     icon: "chart",  render: viewGoals,   mode: "personal", group: "Subject" },
+    mytwin:   { label: "Profile",   icon: "user",   render: viewMyTwin,  mode: "personal", group: "Subject" },
     // Off the menu: Today's check-in writes into the same daily records, so
     // the journal is a second, longer way into one history. Still reachable
     // at #/twin/journal; nothing it stored is lost.
@@ -1292,7 +1315,7 @@
       // button went to "twin"; leaving that in place would have made the
       // journal unreachable from the sidebar that lists it.
       b.addEventListener("click", () =>
-        go(personal ? (k === "mytwin" ? "twin" : "twin/" + k) : "app/" + k));
+        go(personal ? (k === "live" ? "twin" : "twin/" + k) : "app/" + k));
       nav.appendChild(b);
     });
     if (personal) {
@@ -1301,25 +1324,33 @@
         [icon("layers", 17), el("span", { text: "Explore the demo" })]);
       toDemo.addEventListener("click", () => go("app/home"));
       nav.appendChild(toDemo);
+      const toMentor = el("button", { type: "button" },
+        [icon("user", 17), el("span", { text: "Mentor view" })]);
+      toMentor.addEventListener("click", () => go("mentor"));
+      nav.appendChild(toMentor);
     }
     side.appendChild(nav);
 
-    const obsN = personal ? 0 : NW;
+    // Written by moodle.js after a sync or a twin run; null when not connected.
+    let MS = null;
+    try { MS = JSON.parse(localStorage.getItem("st.moodle.status") || "null"); } catch (e) { MS = null; }
+    const obsN = personal ? ((MS && MS.weeks) || 0) : NW;
     side.appendChild(el("div", { class: "side-status" }, [
       el("p", { class: "ss-h", text: "Twin status" }),
       el("div", { class: "ss-live" }, [
         el("span", { class: "ss-dot" }),
-        el("span", { text: personal ? "Initialised" : "Active" })]),
+        el("span", { text: personal ? (MS ? "Live" : "Waiting for Moodle") : "Active" })]),
       el("div", { class: "ss-row" }, [el("span", { text: "Observations" }),
         el("b", { text: obsN + " wks" })]),
       el("div", { class: "ss-bar" }, [
         el("i", { class: "ss-fill", style: "width:" + Math.min(100, obsN * 5) + "%" })]),
       el("div", { class: "ss-row" }, [el("span", { text: "Data" }),
-        el("b", { text: personal ? "none" : dataLabel() })]),
+        el("b", { text: personal ? (MS ? (MS.sample ? "sample" : "moodle") : "none")
+          : dataLabel() })]),
       el("div", { class: "ss-row" }, [el("span", { text: "Inference" }),
         el("b", { text: "laplace" })]),
       el("div", { class: "ss-row" }, [el("span", { text: "Baseline θ" }),
-        el("b", { text: personal ? "not fitted" : fmt(theta) })]),
+        el("b", { text: personal ? (MS && MS.weeks ? "own history" : "not fitted") : fmt(theta) })]),
       el("div", { class: "ss-row" }, [el("span", { text: "Source" }),
         el("b", { text: BOOT.mode === "api" ? "live api" : "snapshot" })]),
       el("div", { class: "ss-row" }, [el("span", { text: "Run" }),
@@ -1328,7 +1359,9 @@
     ]));
 
     side.appendChild(el("div", { class: "side-foot", html: personal
-      ? "No observations collected.<br>Estimates are the cohort prior."
+      ? (MS ? (MS.sample ? "Sample Moodle data.<br>Not a real student." :
+               "Learning from your Moodle.<br>Measured against your own normal.")
+            : "No observations collected.<br>Connect Moodle to start.")
       : isSynthetic()
         ? "Synthetic cohort.<br>Never run on real OULAD data."
         : "Anonymised " + dataLabel().toUpperCase() + " records.<br>Retrospective replay, not live." }));
@@ -1349,7 +1382,8 @@
         el("div", { class: "sid", text: name }),
         el("div", { class: "smeta", text: personal
           ? ((prof && prof.courses && prof.courses.length
-              ? prof.courses.length + " COURSES · " : "") + "0 OBSERVED WEEKS")
+              ? prof.courses.length + " COURSES · " : "") + ((MS && MS.weeks) || 0) +
+             " OBSERVED WEEKS")
           : D.student.context + " · " + D.student.weeks + " OBSERVED WEEKS" }),
       ]),
     ]));
@@ -1364,8 +1398,10 @@
     // Provenance describes THIS Twin. A Twin you created has no dataset and no
     // run seed, so borrowing the demo run's labels here would be a small lie.
     top.appendChild(el("div", { class: "prov" }, personal
-      ? [el("span", { class: "chip", text: "No data source" }),
-         el("span", { class: "chip", text: "Local to this device" })]
+      ? [el("span", { class: "chip", text: MS ? (MS.sample ? "Sample Moodle data"
+                                                           : "Moodle: " + (MS.site || "connected"))
+                                               : "No data source" }),
+         el("span", { class: "chip", text: MS ? "Stored on this server" : "Local to this device" })]
       : [dataChip("Synthetic data"),
          el("span", { class: "chip", text: "seed " + D.provenance.seed }),
          sourceChip()]));
@@ -1385,7 +1421,11 @@
     main.appendChild(el("div", { class: "mode-banner " + (personal ? "personal" : "demo") }, [
       icon(personal ? "user" : "info", 15),
       el("span", { html: personal
-        ? "<b>Your Twin.</b> Zero observations collected. Every estimate here is the cohort prior."
+        ? (MS && MS.weeks
+          ? "<b>Your Twin.</b> Learned from " + MS.weeks + " weeks of " +
+            (MS.sample ? "<b>sample</b> " : "your ") + "Moodle coursework, against your own normal."
+          : MS ? "<b>Your Twin.</b> Moodle connected. Open Live Twin to see what it learned."
+          : "<b>Your Twin.</b> No observations yet. Connect Moodle and the twin learns from your real coursework.")
         : isSynthetic()
           ? "<b>Demo Twin.</b> One synthetic student. Nothing on these screens describes a real person."
           : "<b>Demo Twin.</b> One anonymised " + dataLabel().toUpperCase() + " enrolment, replayed " +
@@ -1439,11 +1479,20 @@
       window.scrollTo(0, 0);
       return;
     }
+    if (h.startsWith("mentor")) {
+      site.hidden = true; app.hidden = false;
+      app.className = ""; app.innerHTML = "";
+      app.appendChild(boundary("Mentor view", () => window.ST_Moodle
+        ? window.ST_Moodle.mentor(OB_CTX)
+        : emptyState("The Moodle module did not load", "<code>moodle.js</code> is missing.", "err")));
+      window.scrollTo(0, 0);
+      return;
+    }
     if (h.startsWith("twin")) {
-      const sub = h.split("/")[1] || "mytwin";
+      const sub = h.split("/")[1] || "live";
       site.hidden = true; app.hidden = false;
       app.className = "app";
-      mountApp(VIEWS[sub] && VIEWS[sub].mode === "personal" ? sub : "mytwin");
+      mountApp(VIEWS[sub] && VIEWS[sub].mode === "personal" ? sub : "live");
       window.scrollTo(0, 0);
       return;
     }

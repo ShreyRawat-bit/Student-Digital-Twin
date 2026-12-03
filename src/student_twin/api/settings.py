@@ -61,6 +61,11 @@ class Settings:
     max_page_size: int = field(
         default_factory=lambda: int(_env("STUDYTWIN_MAX_PAGE_SIZE", "500")))
     log_level: str = field(default_factory=lambda: _env("STUDYTWIN_LOG_LEVEL", "INFO"))
+    #: Access code for GET /api/mentor/overview. Defaults to "mentor1234";
+    #: override with STUDYTWIN_MENTOR_CODE on any server other people can
+    #: reach. Only students who switched on "share with my mentor" appear there.
+    mentor_code: str = field(
+        default_factory=lambda: _env("STUDYTWIN_MENTOR_CODE", "mentor1234"))
 
 
 @lru_cache(maxsize=1)

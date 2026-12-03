@@ -843,3 +843,117 @@ class Repository:
             "DELETE FROM tasks WHERE profile_id = ? AND task_id = ?", (profile_id, task_id))
         self.db.conn.commit()
         return cur.rowcount > 0
+
+    # ================================================================
+    # MOODLE (migration 005). A student's coursework pulled from their own
+    # Moodle account. Keyed by profile_id like everything a person owns.
+    # ================================================================
+
+    _ITEM_COLS = ("item_key", "kind", "course_id", "course", "name", "url", "modname",
+                  "due_at", "submitted", "submitted_at", "status", "grade", "graded_at",
+                  "completed_at")
+
+    def moodle_link(self, profile_id: str) -> dict[str, Any] | None:
+        r = self.db.one("SELECT * FROM moodle_links WHERE profile_id = ?", (profile_id,))
+        if r:
+            r["courses"] = json.loads(r.pop("courses_json") or "[]")
+            r["notes"] = json.loads(r.pop("notes_json") or "[]")
+            r["import_to_planner"] = bool(r["import_to_planner"])
+            r["share_with_mentor"] = bool(r["share_with_mentor"])
+        return r
+
+    def save_moodle_link(self, profile_id: str, *, method: str, site_url: str | None,
+                         token: str | None, ics_url: str | None,
+                         moodle_user_id: int | None, moodle_fullname: str | None,
+                         site_name: str | None) -> None:
+        """Create or replace the connection. Items from an old one are dropped."""
+        now = self._now()
+        with transaction(self.db.conn):
+            self.db.execute("DELETE FROM moodle_items WHERE profile_id = ?", (profile_id,))
+            self.db.execute(
+                """INSERT INTO moodle_links (profile_id, method, site_url, token, ics_url,
+                       moodle_user_id, moodle_fullname, site_name, connected_at)
+                   VALUES (?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(profile_id) DO UPDATE SET
+                       method=excluded.method, site_url=excluded.site_url,
+                       token=excluded.token, ics_url=excluded.ics_url,
+                       moodle_user_id=excluded.moodle_user_id,
+                       moodle_fullname=excluded.moodle_fullname,
+                       site_name=excluded.site_name, connected_at=excluded.connected_at,
+                       courses_json='[]', notes_json='[]', last_sync_at=NULL,
+                       last_sync_error=NULL""",
+                (profile_id, method, site_url, token, ics_url, moodle_user_id,
+                 moodle_fullname, site_name, now))
+
+    def update_moodle_settings(self, profile_id: str, fields: dict[str, Any]) -> bool:
+        cols = [c for c in ("import_to_planner", "share_with_mentor") if c in fields]
+        if not cols:
+            return False
+        cur = self.db.execute(
+            f"UPDATE moodle_links SET {', '.join(f'{c} = ?' for c in cols)} "
+            "WHERE profile_id = ?",
+            (*[int(bool(fields[c])) for c in cols], profile_id))
+        self.db.conn.commit()
+        return cur.rowcount > 0
+
+    def record_moodle_sync(self, profile_id: str, snapshot: dict[str, Any] | None,
+                           error: str | None = None) -> None:
+        """Replace the item cache with a fresh snapshot, or record why it failed."""
+        now = self._now()
+        if snapshot is None:
+            self.db.execute("UPDATE moodle_links SET last_sync_error = ? WHERE profile_id = ?",
+                            (error, profile_id))
+            self.db.conn.commit()
+            return
+        rows = []
+        for it in snapshot["items"]:
+            vals = [it.get("key") if c == "item_key" else it.get(c) for c in self._ITEM_COLS]
+            rows.append((profile_id, *vals))
+        with transaction(self.db.conn):
+            self.db.execute("DELETE FROM moodle_items WHERE profile_id = ?", (profile_id,))
+            self.db.conn.executemany(
+                f"INSERT OR REPLACE INTO moodle_items (profile_id, {', '.join(self._ITEM_COLS)}) "
+                f"VALUES ({', '.join('?' * (len(self._ITEM_COLS) + 1))})", rows)
+            self.db.execute(
+                """UPDATE moodle_links SET courses_json = ?, notes_json = ?, last_sync_at = ?,
+                       last_sync_error = NULL,
+                       moodle_fullname = COALESCE(?, moodle_fullname),
+                       site_name = COALESCE(?, site_name)
+                   WHERE profile_id = ?""",
+                (json.dumps(snapshot.get("courses") or []),
+                 json.dumps(snapshot.get("notes") or []), now,
+                 snapshot.get("fullname"), snapshot.get("site_name"), profile_id))
+
+    def moodle_items(self, profile_id: str) -> list[dict[str, Any]]:
+        rows = self.db.query(
+            "SELECT * FROM moodle_items WHERE profile_id = ? ORDER BY kind, due_at",
+            (profile_id,))
+        for r in rows:
+            r["key"] = r.pop("item_key")
+            r.pop("profile_id", None)
+        return rows
+
+    def delete_moodle_link(self, profile_id: str) -> bool:
+        with transaction(self.db.conn):
+            self.db.execute("DELETE FROM moodle_items WHERE profile_id = ?", (profile_id,))
+            self.db.execute("DELETE FROM moodle_goal_links WHERE profile_id = ?", (profile_id,))
+            cur = self.db.execute("DELETE FROM moodle_links WHERE profile_id = ?",
+                                  (profile_id,))
+        return cur.rowcount > 0
+
+    def moodle_goal_links(self, profile_id: str) -> dict[str, str | None]:
+        return {r["item_key"]: r["goal_id"] for r in self.db.query(
+            "SELECT item_key, goal_id FROM moodle_goal_links WHERE profile_id = ?",
+            (profile_id,))}
+
+    def link_moodle_goal(self, profile_id: str, item_key: str, goal_id: str) -> None:
+        self.db.execute(
+            "INSERT OR REPLACE INTO moodle_goal_links (profile_id, item_key, goal_id) "
+            "VALUES (?,?,?)", (profile_id, item_key, goal_id))
+        self.db.conn.commit()
+
+    def shared_moodle_profiles(self) -> list[dict[str, Any]]:
+        return self.db.query(
+            """SELECT l.profile_id, p.display_name, l.method, l.site_name, l.last_sync_at
+               FROM moodle_links l JOIN profiles p ON p.profile_id = l.profile_id
+               WHERE l.share_with_mentor = 1 ORDER BY p.display_name""")

@@ -5,17 +5,49 @@ maintains a persistent, uncertainty-carrying estimate of one student's
 condition, updates it weekly, explains its own movements, and can be run forward
 to generate distributions over possible futures.
 
-> **All data in this repository is SYNTHETIC.** The model has never been run on
-> real student data. Nothing here is a finding about students. Scenario outputs
-> are model-generated and are **not causal estimates**.
+> The model is fitted on the Open University Learning Analytics Dataset (OULAD,
+> run `f48bd969`: twin AUC 0.736 vs best baseline 0.676). A student can then
+> **connect their own Moodle account**, and the same model runs on their real
+> coursework. Scenario outputs are model-generated and are **not causal estimates**.
 
 ```bash
-python -m student_twin.store.migrate                       # create the database
-python scripts/ingest_run.py --students 250 --weeks 20     # run the model, store it
+python -m student_twin.store.migrate                       # create / upgrade the database
+python scripts/ingest_run.py --adapter oulad               # fit the model, store it (once)
 uvicorn student_twin.api.app:app --port 8000               # serve everything
 # → http://127.0.0.1:8000            the product
+# → http://127.0.0.1:8000/#/mentor   the mentor view
 # → http://127.0.0.1:8000/api/docs   the API, explorable
 ```
+
+## For students: connect Moodle
+
+Create your Twin, open **Moodle** in the sidebar, and connect in one of four ways:
+
+| Option | Gets | When to use |
+|---|---|---|
+| Moodle login | everything | your college uses a Moodle username/password |
+| Paste a token | everything | you sign in with Google/Microsoft (Moodle > Preferences > Security keys) |
+| Calendar link | deadlines only | web services are switched off at your college |
+| Sample data | a labelled made-up student | demos |
+
+You then get:
+
+- **Look at this first**: overdue work, deadlines in the next 48 h, courses where
+  grades are falling, courses you have not touched in two weeks.
+- **Deadlines in your planner**: each upcoming Moodle deadline becomes a goal with
+  a suggested, dated plan on the Today screen. It is closed automatically when
+  Moodle shows it submitted.
+- **Live Twin**: the fitted model run on your own weeks. Where your engagement
+  and capability are against *your own* normal, why they moved each week, a
+  four-week forecast with honest uncertainty, and the model's chance you meet
+  your next deadline on time.
+- **Mentor view**: if you switch on sharing, a mentor sees a ranked list of who
+  may need a check-in, and why. A flag is a reason to talk, not a verdict.
+
+What transfers from OULAD and what does not: the dynamics and channel
+sensitivities are used as fitted; each channel's baseline level is re-anchored to
+the student's own history, because a college Moodle logs far fewer events than
+the OU platform. See `src/student_twin/moodle/twin.py`.
 
 ---
 

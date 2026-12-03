@@ -119,9 +119,9 @@
 
   function rawNote() {
     return el("div", { class: "note" }, [X.icon("info", 16), el("div", { html:
-      "<b>Recorded, not modelled.</b> Ticks and check-ins are stored the same way for " +
-      "every student, because they are what a future pilot refit would learn from. " +
-      "They do not move your twin's state today." })]);
+      "<b>How this feeds your twin.</b> Study minutes from check-ins count toward your " +
+      "Live Twin once you have logged them in two different weeks. Ticks, focus and " +
+      "stress are stored for you and do not move the twin." })]);
   }
 
   /** Run a write, then reload. A failure is shown, nothing is retried silently. */
